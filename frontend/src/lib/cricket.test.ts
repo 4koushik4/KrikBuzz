@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  cricketStateFromItem,
   formatDecimal,
   isTerminalMatchState,
   parseMatchTitle,
@@ -74,6 +75,29 @@ describe('toCricketCard', () => {
     expect(live.state).toBe('live')
     expect(live.teamAShort).toBe('TH')
     expect(live.teamBShort).toBe('UZ')
+  })
+})
+
+describe('cricketStateFromItem', () => {
+  it('keeps previews out of the live state even when tagged live', () => {
+    expect(cricketStateFromItem({ category: 'live', title: 'AUS vs NZ - Preview' })).toBe('upcoming')
+  })
+
+  it('moves finished matches to completed regardless of their tag', () => {
+    expect(cricketStateFromItem({ category: 'live', title: 'IND vs SL - IND won' })).toBe('completed')
+    expect(cricketStateFromItem({ category: 'upcoming', title: 'IND vs SL - Match abandoned' })).toBe('completed')
+  })
+
+  it('detects in-progress status text even when the feed tags the match upcoming', () => {
+    expect(cricketStateFromItem({ category: 'upcoming', title: 'IND vs SL - IND need 45 runs' })).toBe('live')
+    expect(cricketStateFromItem({ category: 'upcoming', title: 'IND vs SL - Innings break' })).toBe('live')
+    expect(cricketStateFromItem({ category: 'upcoming', title: 'IND vs SL - LIVE' })).toBe('live')
+  })
+
+  it('falls back to the category tag when the title has no status text', () => {
+    expect(cricketStateFromItem({ category: 'upcoming', title: 'BAN vs AFG' })).toBe('upcoming')
+    expect(cricketStateFromItem({ category: 'recent', title: 'BAN vs AFG' })).toBe('completed')
+    expect(cricketStateFromItem({ category: 'live', title: 'BAN vs AFG' })).toBe('live')
   })
 })
 

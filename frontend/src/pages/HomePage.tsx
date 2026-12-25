@@ -13,7 +13,7 @@ import { Button, buttonStyles } from '../components/ui/Button'
 import { useCricketMatches, useSlowLoading } from '../hooks/useCricket'
 import { useMatches } from '../hooks/useMatches'
 import { useTitle } from '../hooks/useTitle'
-import { toCricketCard } from '../lib/cricket'
+import { categorizeMatches } from '../lib/match-sections'
 import type { MatchSnapshot, MatchSummary } from '../lib/types'
 import { useAuth } from '../store/auth'
 import { useLiveStore } from '../store/live'
@@ -149,9 +149,10 @@ export function HomePage() {
   } = useCricketMatches()
   const wakeNotice = useSlowLoading(isLoading || (isError && isFetching))
 
-  const liveMatches = (cricketData?.live ?? []).map(toCricketCard)
-  const upcoming = (cricketData?.upcoming ?? []).map(toCricketCard).slice(0, 3)
-  const results = (cricketData?.recent ?? []).map(toCricketCard).slice(0, 3)
+  const collections = categorizeMatches(cricketData)
+  const liveMatches = collections.live
+  const upcoming = collections.upcoming.slice(0, 3)
+  const results = collections.completed.slice(0, 3)
 
   return (
     <div className="space-y-14">

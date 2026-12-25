@@ -66,10 +66,16 @@ export function teamCode(team: string): string {
   return initials(trimmed)
 }
 
+const TERMINAL_STATUS_PATTERN = /\b(won|beat|defeated|drawn|tied|abandoned|no result|cancelled)\b/i
+const PREVIEW_STATUS_PATTERN = /\b(preview|upcoming|scheduled|starts|toss|yet to begin)\b/i
+const LIVE_STATUS_PATTERN =
+  /\b(live|in progress|innings break|need(?:s|ed)?|require(?:s|d)?|trail(?:s|ing)?|lead(?:s|ing)?|elected to (?:bat|bowl)|opt(?:ed)? to (?:bat|bowl)|stumps|delayed|rain)\b/i
+
 export function cricketStateFromItem(item: Pick<CricketMatchListItem, 'title' | 'category'>): ProviderState {
-  const status = (parseMatchTitle(item.title).statusText ?? '').toLowerCase()
-  if (/\b(won|beat|defeated|drawn|tied|abandoned|no result|cancelled)\b/.test(status)) return 'completed'
-  if (/\b(preview|upcoming|scheduled|starts|toss)\b/.test(status)) return 'upcoming'
+  const status = parseMatchTitle(item.title).statusText ?? ''
+  if (TERMINAL_STATUS_PATTERN.test(status)) return 'completed'
+  if (PREVIEW_STATUS_PATTERN.test(status)) return 'upcoming'
+  if (LIVE_STATUS_PATTERN.test(status)) return 'live'
   if (item.category === 'recent') return 'completed'
   if (item.category === 'upcoming') return 'upcoming'
   return 'live'

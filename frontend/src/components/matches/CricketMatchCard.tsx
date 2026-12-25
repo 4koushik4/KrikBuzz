@@ -4,21 +4,22 @@ import type { CricketCardModel } from '../../lib/cricket'
 import { Badge } from '../ui/Badge'
 import { ProviderStatusPill, TeamRow } from './MatchCard'
 
-const CATEGORY_LABELS: Record<CricketCardModel['category'], string> = {
+const STATE_LABELS: Record<CricketCardModel['state'], string> = {
   live: 'Live feed',
-  recent: 'Recent result',
-  upcoming: 'Upcoming fixture',
+  upcoming: 'Scheduled',
+  completed: 'Recent result',
 }
 
 /** Match directory card for a live-feed fixture. Mirrors the existing provider card styling. */
-export function CricketMatchCard({ match }: { match: CricketCardModel }) {
-  const isLiveStatus = match.state === 'live' && Boolean(match.statusText && match.statusText.toLowerCase() !== 'live')
+export function CricketMatchCard({ match, showOutcome = false }: { match: CricketCardModel; showOutcome?: boolean }) {
+  const isLive = match.state === 'live'
+  const isLiveStatus = isLive && Boolean(match.statusText && match.statusText.toLowerCase() !== 'live')
   const upcomingLabel =
     match.statusText && match.statusText.toLowerCase() !== 'preview' ? match.statusText : 'Fixture preview'
   const statusLabel =
-    match.statusText ??
-    (match.state === 'live' ? 'In progress' : match.state === 'upcoming' ? 'Upcoming' : 'Match complete')
-  const ariaLabel = `${match.teamA} vs ${match.teamB}${match.descriptor ? `, ${match.descriptor}` : ''}, ${statusLabel}`
+    match.statusText ?? (isLive ? 'In progress' : match.state === 'upcoming' ? 'Upcoming' : 'Match complete')
+  const outcomeLabel = isLive ? 'Live' : 'Completed'
+  const ariaLabel = `${match.teamA} vs ${match.teamB}${match.descriptor ? `, ${match.descriptor}` : ''}, ${showOutcome ? outcomeLabel : statusLabel}`
 
   return (
     <Link
@@ -27,12 +28,26 @@ export function CricketMatchCard({ match }: { match: CricketCardModel }) {
       aria-label={ariaLabel}
     >
       <header className="flex flex-wrap items-center gap-2">
-        <ProviderStatusPill state={match.state} />
-        <Badge tone={match.state === 'live' ? 'primary' : 'outline'}>
-          {match.state === 'live' ? 'Live scores' : match.state === 'completed' ? 'Match complete' : 'Upcoming fixture'}
-        </Badge>
+        {showOutcome ? (
+          <Badge tone={isLive ? 'primary' : 'outline'}>
+            {isLive ? (
+              <span className="relative flex size-1.5" aria-hidden="true">
+                <span className="absolute inline-flex size-full animate-pulse-live rounded-full bg-primary" />
+                <span className="relative inline-flex size-1.5 rounded-full bg-primary" />
+              </span>
+            ) : null}
+            {outcomeLabel}
+          </Badge>
+        ) : (
+          <>
+            <ProviderStatusPill state={match.state} />
+            <Badge tone={isLive ? 'primary' : 'outline'}>
+              {isLive ? 'Live scores' : match.state === 'completed' ? 'Match complete' : 'Upcoming fixture'}
+            </Badge>
+          </>
+        )}
         <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wider text-muted">
-          {match.descriptor ?? CATEGORY_LABELS[match.category]}
+          {match.descriptor ?? STATE_LABELS[match.state]}
         </span>
       </header>
 

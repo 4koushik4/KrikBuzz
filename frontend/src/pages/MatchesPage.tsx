@@ -10,11 +10,12 @@ import { Input } from '../components/ui/Input'
 import { useCricketMatches, useSlowLoading } from '../hooks/useCricket'
 import { useMatches } from '../hooks/useMatches'
 import { useTitle } from '../hooks/useTitle'
-import { toCricketCard, type CricketCardModel } from '../lib/cricket'
+import type { CricketCardModel } from '../lib/cricket'
+import { categorizeMatches } from '../lib/match-sections'
 import type { MatchSummary } from '../lib/types'
 import { cn } from '../lib/utils'
 
-type FilterValue = 'all' | 'live' | 'upcoming' | 'completed'
+type FilterValue = 'all' | 'live' | 'upcoming' | 'results'
 
 const PAGE_SIZE = 12
 const SECTION_PREVIEW = 6
@@ -23,12 +24,12 @@ const FILTERS: Array<{ value: FilterValue; label: string; icon: typeof Activity 
   { value: 'all', label: 'All', icon: LayoutGrid },
   { value: 'live', label: 'Live', icon: Activity },
   { value: 'upcoming', label: 'Upcoming', icon: CalendarClock },
-  { value: 'completed', label: 'Recent', icon: History },
+  { value: 'results', label: 'Results', icon: History },
 ]
 
 function normalizeFilter(value: string | null): FilterValue {
   if (value === 'live' || value === 'upcoming') return value
-  if (value === 'completed' || value === 'recent') return 'completed'
+  if (value === 'results' || value === 'completed' || value === 'recent') return 'results'
   return 'all'
 }
 
@@ -43,6 +44,16 @@ function demoMatchesQuery(demo: MatchSummary | undefined, query: string): boolea
   if (!demo) return false
   const haystack = [demo.name, demo.teamA, demo.teamB, demo.teamAShort, demo.teamBShort, 'demo']
   return haystack.some((text) => text.toLowerCase().includes(query))
+}
+
+function emptyStateMessage(filter: FilterValue, query: string, searchInput: string): string {
+  if (query) {
+    return `Nothing matches "${searchInput.trim()}" in this view. Try another team or clear the search.`
+  }
+  if (filter === 'live') return 'No live matches right now. The demo match is always available on the Live tab.'
+  if (filter === 'upcoming') return 'No upcoming fixtures are scheduled right now.'
+  if (filter === 'results') return 'No completed or live matches to show in Results right now.'
+  return 'No matches in this view right now.'
 }
 
 function SectionHeading({
@@ -154,62 +165,52 @@ export function MatchesPage() {
     [legacyData],
   )
 
-  const cards = useMemo(
-    () => ({
-      live: (data?.live ?? []).map(toCricketCard),
-      recent: (data?.recent ?? []).map(toCricketCard),
-      upcoming: (data?.upcoming ?? []).map(toCricketCard),
-    }),
-    [data],
-  )
+  // Every match is filed strictly from its own category tag + derived state, and
+  // deduplicated by match_id, so previews and results never leak into Live.
+  const collections = useMemo(() => categorizeMatches(data), [data])
+  const { counts } = collections
 
-  const counts = useMemo(() => {
-    const live = data?.counts.live ?? cards.live.length
-    const upcoming = data?.counts.upcoming ?? cards.upcoming.length
-    const recent = data?.counts.recent ?? cards.recent.length
-    return { all: live + upcoming + recent, live, upcoming, completed: recent }
-  }, [data, cards])
-
-  const byState = useMemo(
+  const filtered = useMemo(
     () => ({
-      live: cards.live.filter((match) => matchesQuery(match, query)),
-      upcoming: cards.upcoming.filter((match) => matchesQuery(match, query)),
-      recent: cards.recent.filter((match) => matchesQuery(match, query)),
+      live: collections.live.filter((match) => matchesQuery(match, query)),
+      upcoming: collections.upcoming.filter((match) => matchesQuery(match, query)),
+      completed: collections.completed.filter((match) => matchesQuery(match, query)),
+      results: collections.results.filter((match) => matchesQuery(match, query)),
     }),
-    [cards, query],
+    [collections, query],
   )
 
   const showDemo = (filter === 'all' || filter === 'live') && demoMatchesQuery(demo, query)
   const showLive = filter === 'all' || filter === 'live'
   const showUpcoming = filter === 'all' || filter === 'upcoming'
-  const showRecent = filter === 'all' || filter === 'completed'
+  const showResults = filter === 'all' || filter === 'results'
 
-  const liveVisible = filter === 'all' ? byState.live.slice(0, SECTION_PREVIEW) : byState.live.slice(0, visibleCount)
+  // The Results tab lists live and completed matches together; the combined All
+  // view keeps live cards in the Live section only so nothing appears twice.
+  const resultsPool = filter === 'results' ? filtered.results : filtered.completed
+
+  const liveVisible = filter === 'all' ? filtered.live.slice(0, SECTION_PREVIEW) : filtered.live.slice(0, visibleCount)
   const upcomingVisible =
-    filter === 'all' ? byState.upcoming.slice(0, SECTION_PREVIEW) : byState.upcoming.slice(0, visibleCount)
-  const recentVisible =
-    filter === 'all' ? byState.recent.slice(0, SECTION_PREVIEW) : byState.recent.slice(0, visibleCount)
-
-  const liveSectionCount = query ? byState.live.length : counts.live
-  const upcomingSectionCount = query ? byState.upcoming.length : counts.upcoming
-  const recentSectionCount = query ? byState.recent.length : counts.completed
+    filter === 'all' ? filtered.upcoming.slice(0, SECTION_PREVIEW) : filtered.upcoming.slice(0, visibleCount)
+  const resultsVisible =
+    filter === 'all' ? resultsPool.slice(0, SECTION_PREVIEW) : resultsPool.slice(0, visibleCount)
 
   const hasResults =
-    (showLive && (showDemo || byState.live.length > 0)) ||
-    (showUpcoming && byState.upcoming.length > 0) ||
-    (showRecent && byState.recent.length > 0)
+    (showLive && (showDemo || filtered.live.length > 0)) ||
+    (showUpcoming && filtered.upcoming.length > 0) ||
+    (showResults && resultsPool.length > 0)
 
   const liveAction =
-    filter === 'all' && (byState.live.length > SECTION_PREVIEW || counts.live > SECTION_PREVIEW)
+    filter === 'all' && collections.live.length > SECTION_PREVIEW
       ? { to: '/matches?status=live', label: 'All live' }
       : undefined
   const upcomingAction =
-    filter === 'all' && (byState.upcoming.length > SECTION_PREVIEW || counts.upcoming > SECTION_PREVIEW)
+    filter === 'all' && collections.upcoming.length > SECTION_PREVIEW
       ? { to: '/matches?status=upcoming', label: 'All fixtures' }
       : undefined
-  const recentAction =
-    filter === 'all' && (byState.recent.length > SECTION_PREVIEW || counts.completed > SECTION_PREVIEW)
-      ? { to: '/matches?status=completed', label: 'All recent' }
+  const resultsAction =
+    filter === 'all' && collections.completed.length > SECTION_PREVIEW
+      ? { to: '/matches?status=results', label: 'All results' }
       : undefined
 
   return (
@@ -333,11 +334,7 @@ export function MatchesPage() {
             <Search className="size-5" />
           </span>
           <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight">No matches found</h2>
-          <p className="max-w-md text-sm text-muted">
-            {query
-              ? `Nothing on the live feed matches "${searchInput.trim()}". Try another team or clear the search.`
-              : 'No matches in this view right now. The demo match is always available on the Live tab.'}
-          </p>
+          <p className="max-w-md text-sm text-muted">{emptyStateMessage(filter, query, searchInput)}</p>
           <div className="mt-1 flex flex-wrap justify-center gap-2">
             {query ? (
               <Button variant="outline" size="sm" onClick={() => setSearchInput('')}>
@@ -351,12 +348,12 @@ export function MatchesPage() {
         </div>
       ) : (
         <div className="space-y-10">
-          {showLive && (showDemo || byState.live.length > 0) ? (
+          {showLive && (showDemo || filtered.live.length > 0) ? (
             <section className="space-y-4" aria-label="Live matches">
               <SectionHeading
                 eyebrow="On right now"
                 title="Live now"
-                count={liveSectionCount}
+                count={filtered.live.length}
                 action={liveAction}
               />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -365,25 +362,25 @@ export function MatchesPage() {
                   <CricketMatchCard key={match.id} match={match} />
                 ))}
               </div>
-              {byState.live.length === 0 ? (
+              {filtered.live.length === 0 ? (
                 <p className="text-sm text-muted">
                   {query
-                    ? 'No real-world live matches match your search - the demo match above runs 24/7.'
+                    ? 'No live matches match your search - the demo match above runs 24/7.'
                     : 'No real-world match is live at this moment. The demo match above runs 24/7.'}
                 </p>
               ) : null}
-              {filter === 'live' && byState.live.length > visibleCount ? (
+              {filter === 'live' && filtered.live.length > visibleCount ? (
                 <ShowMoreButton onClick={() => setVisibleCount((count) => count + PAGE_SIZE)} />
               ) : null}
             </section>
           ) : null}
 
-          {showUpcoming && byState.upcoming.length > 0 ? (
+          {showUpcoming && filtered.upcoming.length > 0 ? (
             <section className="space-y-4" aria-label="Upcoming matches">
               <SectionHeading
                 eyebrow="Next on the calendar"
                 title="Upcoming"
-                count={upcomingSectionCount}
+                count={filtered.upcoming.length}
                 action={upcomingAction}
               />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -391,26 +388,26 @@ export function MatchesPage() {
                   <CricketMatchCard key={match.id} match={match} />
                 ))}
               </div>
-              {filter === 'upcoming' && byState.upcoming.length > visibleCount ? (
+              {filter === 'upcoming' && filtered.upcoming.length > visibleCount ? (
                 <ShowMoreButton onClick={() => setVisibleCount((count) => count + PAGE_SIZE)} />
               ) : null}
             </section>
           ) : null}
 
-          {showRecent && byState.recent.length > 0 ? (
-            <section className="space-y-4" aria-label="Recent results">
+          {showResults && resultsPool.length > 0 ? (
+            <section className="space-y-4" aria-label={filter === 'results' ? 'Match results' : 'Recent results'}>
               <SectionHeading
-                eyebrow="Fresh off the pitch"
-                title="Recent"
-                count={recentSectionCount}
-                action={recentAction}
+                eyebrow={filter === 'results' ? 'Completed & live' : 'Fresh off the pitch'}
+                title={filter === 'results' ? 'Results' : 'Recent'}
+                count={resultsPool.length}
+                action={resultsAction}
               />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {recentVisible.map((match) => (
-                  <CricketMatchCard key={match.id} match={match} />
+                {resultsVisible.map((match) => (
+                  <CricketMatchCard key={match.id} match={match} showOutcome={filter === 'results'} />
                 ))}
               </div>
-              {filter === 'completed' && byState.recent.length > visibleCount ? (
+              {filter === 'results' && resultsPool.length > visibleCount ? (
                 <ShowMoreButton onClick={() => setVisibleCount((count) => count + PAGE_SIZE)} />
               ) : null}
             </section>
