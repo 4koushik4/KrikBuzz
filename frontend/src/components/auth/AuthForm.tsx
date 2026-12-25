@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, api } from '../../lib/api'
-import { safeNextPath } from '../../lib/navigation'
+import { resolvePostAuthPath } from '../../lib/navigation'
 import { useAuthStore } from '../../store/auth'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
@@ -26,7 +26,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
         ? await api.signup({ name, email, password })
         : await api.login({ email, password })
       useAuthStore.getState().setSession(response.token, response.user)
-      navigate(safeNextPath(searchParams.get('next')), { replace: true })
+      navigate(resolvePostAuthPath(response.user.role, searchParams.get('next')), { replace: true })
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Something went wrong. Please try again.')
     } finally {

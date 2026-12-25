@@ -1,14 +1,15 @@
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { AuthForm } from '../components/auth/AuthForm'
 import { useTitle } from '../hooks/useTitle'
-import { safeNextPath } from '../lib/navigation'
+import { resolvePostAuthPath } from '../lib/navigation'
 import { useAuthStore } from '../store/auth'
 
 export function SignupPage() {
   useTitle('Join Krikbuzz')
   const token = useAuthStore((state) => state.token)
+  const user = useAuthStore((state) => state.user)
   const [searchParams] = useSearchParams()
-  const next = safeNextPath(searchParams.get('next'))
+  const next = resolvePostAuthPath(user?.role, searchParams.get('next'))
 
   return (
     <div className="mx-auto w-full max-w-md py-6 sm:py-12">
