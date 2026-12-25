@@ -11,9 +11,11 @@ import { useCricketMatches, useSlowLoading } from '../hooks/useCricket'
 import { useMatches } from '../hooks/useMatches'
 import { useTitle } from '../hooks/useTitle'
 import type { CricketCardModel } from '../lib/cricket'
+import { localDemoSummary, summaryFromSnapshot } from '../lib/demo-sim'
 import { categorizeMatches } from '../lib/match-sections'
 import type { MatchSummary } from '../lib/types'
 import { cn } from '../lib/utils'
+import { useLiveStore } from '../store/live'
 
 type FilterValue = 'all' | 'live' | 'upcoming' | 'results'
 
@@ -36,13 +38,6 @@ function normalizeFilter(value: string | null): FilterValue {
 function matchesQuery(match: CricketCardModel, query: string): boolean {
   if (!query) return true
   const haystack = [match.title, match.teamA, match.teamB, match.statusText ?? '', match.descriptor ?? '']
-  return haystack.some((text) => text.toLowerCase().includes(query))
-}
-
-function demoMatchesQuery(demo: MatchSummary | undefined, query: string): boolean {
-  if (!query) return true
-  if (!demo) return false
-  const haystack = [demo.name, demo.teamA, demo.teamB, demo.teamAShort, demo.teamBShort, 'demo']
   return haystack.some((text) => text.toLowerCase().includes(query))
 }
 
@@ -102,6 +97,19 @@ function SkeletonGrid() {
   )
 }
 
+/** The permanent demo match, shown even while real-world data is loading or unavailable. */
+function PermanentDemoSection({ show, demo }: { show: boolean; demo: MatchSummary }) {
+  if (!show) return null
+  return (
+    <section className="space-y-4" aria-label="Live matches">
+      <SectionHeading eyebrow="Always on" title="Live now" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <DemoMatchCard match={demo} />
+      </div>
+    </section>
+  )
+}
+
 function ShowMoreButton({ onClick }: { onClick: () => void }) {
   return (
     <div className="flex justify-center">
@@ -122,7 +130,7 @@ export function MatchesPage() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
 
   const { data, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useCricketMatches()
-  // The permanent demo match still comes from the app's own simulator backend.
+  // The permanent demo match updates from the app's simulator backend when present.
   const { data: legacyData } = useMatches()
   const wakeNotice = useSlowLoading(isLoading || (isError && isFetching))
 
@@ -160,10 +168,13 @@ export function MatchesPage() {
     )
   }
 
-  const demo = useMemo(
-    () => legacyData?.matches.find((match): match is MatchSummary => match.kind === 'demo'),
-    [legacyData],
-  )
+  // The demo match is permanent: the ticking live snapshot drives the card when
+  // present, and the browser simulator covers the first paint / offline backend.
+  const liveSnapshot = useLiveStore((state) => state.snapshot)
+  const demo = useMemo(() => {
+    if (liveSnapshot && liveSnapshot.match.id === 'demo') return summaryFromSnapshot(liveSnapshot)
+    return legacyData?.matches.find((match): match is MatchSummary => match.kind === 'demo') ?? localDemoSummary()
+  }, [liveSnapshot, legacyData])
 
   // Every match is filed strictly from its own category tag + derived state, and
   // deduplicated by match_id, so previews and results never leak into Live.
@@ -180,8 +191,8 @@ export function MatchesPage() {
     [collections, query],
   )
 
-  const showDemo = (filter === 'all' || filter === 'live') && demoMatchesQuery(demo, query)
   const showLive = filter === 'all' || filter === 'live'
+  const showDemo = showLive
   const showUpcoming = filter === 'all' || filter === 'upcoming'
   const showResults = filter === 'all' || filter === 'results'
 
@@ -302,31 +313,40 @@ export function MatchesPage() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-4">
-          {wakeNotice ? <WakingUpNotice /> : null}
-          <SkeletonGrid />
+        <div className="space-y-10">
+          <PermanentDemoSection show={showLive} demo={demo} />
+          <div className="space-y-4">
+            {wakeNotice ? <WakingUpNotice /> : null}
+            <SkeletonGrid />
+          </div>
         </div>
       ) : isError && !data ? (
-        <div className="space-y-4">
-          {wakeNotice && isFetching ? <WakingUpNotice /> : null}
-          <div className="panel flex items-start gap-3 border-danger/40 p-5" role="alert">
-            <TriangleAlert className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden="true" />
-            <div>
-              <p className="font-semibold">We couldn&apos;t load the match directory</p>
-              <p className="mt-0.5 text-sm text-muted">
-                {error instanceof Error ? error.message : 'Please try again in a moment.'}
-              </p>
-              <Button variant="outline" size="sm" className="mt-3" loading={isFetching} onClick={() => void refetch()}>
-                <RefreshCw className="size-4" aria-hidden="true" />
-                Retry
-              </Button>
+        <div className="space-y-10">
+          <PermanentDemoSection show={showLive} demo={demo} />
+          <div className="space-y-4">
+            {wakeNotice && isFetching ? <WakingUpNotice /> : null}
+            <div className="panel flex items-start gap-3 border-danger/40 p-5" role="alert">
+              <TriangleAlert className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">We couldn&apos;t load the match directory</p>
+                <p className="mt-0.5 text-sm text-muted">
+                  {error instanceof Error ? error.message : 'Please try again in a moment.'}
+                </p>
+                <Button variant="outline" size="sm" className="mt-3" loading={isFetching} onClick={() => void refetch()}>
+                  <RefreshCw className="size-4" aria-hidden="true" />
+                  Retry
+                </Button>
+              </div>
             </div>
           </div>
         </div>
       ) : !data ? (
-        <div className="space-y-4">
-          {wakeNotice ? <WakingUpNotice /> : null}
-          <SkeletonGrid />
+        <div className="space-y-10">
+          <PermanentDemoSection show={showLive} demo={demo} />
+          <div className="space-y-4">
+            {wakeNotice ? <WakingUpNotice /> : null}
+            <SkeletonGrid />
+          </div>
         </div>
       ) : !hasResults ? (
         <div className="panel flex flex-col items-center gap-3 px-6 py-14 text-center">

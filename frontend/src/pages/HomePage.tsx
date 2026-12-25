@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Activity, ArrowRight, MessagesSquare, PlayCircle, Radio, RefreshCw, Target, TriangleAlert, Trophy } from 'lucide-react'
 import { WakingUpNotice } from '../components/cricket/CricketStates'
@@ -13,6 +13,7 @@ import { Button, buttonStyles } from '../components/ui/Button'
 import { useCricketMatches, useSlowLoading } from '../hooks/useCricket'
 import { useMatches } from '../hooks/useMatches'
 import { useTitle } from '../hooks/useTitle'
+import { localDemoSummary, summaryFromSnapshot } from '../lib/demo-sim'
 import { categorizeMatches } from '../lib/match-sections'
 import type { MatchSnapshot, MatchSummary } from '../lib/types'
 import { useAuth } from '../store/auth'
@@ -134,9 +135,12 @@ export function HomePage() {
   useTitle('Every ball, live and intelligent')
   const snapshot = useLiveStore((state) => state.snapshot)
   const { isAuthenticated, user } = useAuth()
-  // The permanent demo match still comes from the app's own simulator backend.
+  // The permanent demo match updates from the ticking live snapshot when present.
   const { data: legacyData } = useMatches()
-  const demo = legacyData?.matches.find((match): match is MatchSummary => match.kind === 'demo')
+  const demo = useMemo(() => {
+    if (snapshot && snapshot.match.id === 'demo') return summaryFromSnapshot(snapshot)
+    return legacyData?.matches.find((match): match is MatchSummary => match.kind === 'demo') ?? localDemoSummary()
+  }, [snapshot, legacyData])
 
   const {
     data: cricketData,

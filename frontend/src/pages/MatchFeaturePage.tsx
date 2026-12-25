@@ -189,13 +189,23 @@ export function MatchFeaturePage() {
   const feature = isMatchFeatureSlug(featureParam)
     ? MATCH_FEATURES.find((item) => item.slug === featureParam)
     : undefined
+  const isDemoMatch = matchId === 'demo'
 
-  const { data: detail, isLoading, isError, error, refetch } = useQuery<AnyMatchSnapshot>({
+  // The demo match runs in the browser, so its toolkit pages never wait on the backend.
+  const {
+    data: remoteDetail,
+    isLoading: remoteLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery<AnyMatchSnapshot>({
     queryKey: ['match-detail', matchId],
-    enabled: Boolean(matchId && feature),
+    enabled: Boolean(matchId && feature && !isDemoMatch),
     queryFn: ({ signal }) => api.match(matchId as string, signal),
     refetchInterval: (query) => (query.state.data?.kind === 'provider' ? 20_000 : 4_000),
   })
+  const detail: AnyMatchSnapshot | undefined = isDemoMatch ? (liveSnapshot ?? undefined) : remoteDetail
+  const isLoading = isDemoMatch ? !liveSnapshot : remoteLoading
 
   useTitle(feature && detail ? `${feature.title} · ${detail.match.name}` : 'Match options')
 
