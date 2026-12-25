@@ -1,26 +1,47 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Activity,
+  Ban,
   Bot,
   CheckCircle2,
   Database,
-  History,
-  RefreshCw,
-  Search,
-  ShieldAlert,
-  TriangleAlert,
-  Users,
+  FastForward,
+  LayoutDashboard,
+  MessagesSquare,
+  Play,
   Radio,
+  RefreshCw,
+  ShieldAlert,
+  Square,
+  Trash2,
+  TriangleAlert,
+  Trophy,
+  UserCheck,
+  Users,
+  Wifi,
 } from 'lucide-react'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
-import { Input } from '../components/ui/Input'
+import { useCricketMatches } from '../hooks/useCricket'
 import { useNow } from '../hooks/useNow'
 import { useTitle } from '../hooks/useTitle'
 import { ApiError, api } from '../lib/api'
-import { scraperStateLabel, timeUntil } from '../lib/provider'
-import type { AdminMatchRow, AdminOverview, AdminSyncRun, AdminUser, Role } from '../lib/types'
+import { categorizeMatches } from '../lib/match-sections'
+import type { AdminChatMessage, AdminOverview, AdminUser } from '../lib/types'
 import { cn, relativeTime } from '../lib/utils'
+import { useAuthStore } from '../store/auth'
+
+type AdminTab = 'dashboard' | 'matches' | 'users' | 'chat' | 'system'
+type Tone = 'default' | 'primary' | 'accent' | 'danger' | 'outline'
+
+const TABS: Array<{ id: AdminTab; label: string; icon: typeof Activity }> = [
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'matches', label: 'Match management', icon: Trophy },
+  { id: 'users', label: 'User management', icon: Users },
+  { id: 'chat', label: 'Chat moderation', icon: MessagesSquare },
+  { id: 'system', label: 'System monitoring', icon: Activity },
+]
 
 function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError) return error.message
@@ -28,7 +49,32 @@ function errorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-function StatTile({
+function formatUptime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '—'
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  if (hours > 0) return `${hours}h ${minutes}m`
+  return `${minutes}m ${Math.floor(seconds % 60)}s`
+}
+
+function aiServiceLabel(ai: { available: boolean; provider: string; model: string | null }): string {
+  if (!ai.available) return 'Not configured'
+  const provider = ai.provider.toLowerCase()
+  if (provider === 'google' || provider === 'gemini') return 'Gemini'
+  if (provider === 'groq') return 'Groq'
+  if (provider === 'gateway') return 'AI Gateway'
+  return ai.provider
+}
+
+function statusTone(status: string): Tone {
+  const value = status.toLowerCase()
+  if (value === 'live' || value === 'running' || value === 'active' || value === 'ok') return 'primary'
+  if (value === 'upcoming' || value === 'paused' || value === 'stopped') return 'accent'
+  if (value === 'disabled' || value === 'error' || value === 'failed') return 'danger'
+  return 'outline'
+}
+
+function StatCard({
   label,
   value,
   hint,
@@ -37,10 +83,16 @@ function StatTile({
   label: string
   value: string
   hint?: string
-  tone?: 'default' | 'primary' | 'accent' | 'danger'
+  tone?: Tone
 }) {
   const toneClass =
-    tone === 'primary' ? 'text-primary' : tone === 'accent' ? 'text-accent' : tone === 'danger' ? 'text-danger' : 'text-foreground'
+    tone === 'primary'
+      ? 'text-primary'
+      : tone === 'accent'
+        ? 'text-accent'
+        : tone === 'danger'
+          ? 'text-danger'
+          : 'text-foreground'
   return (
     <div className="panel p-4">
       <p className="eyebrow">{label}</p>
@@ -50,309 +102,33 @@ function StatTile({
   )
 }
 
-function SyncStatusBadge({ status }: { status: string }) {
-  if (status === 'success') return <Badge tone="primary">Success</Badge>
-  if (status === 'failed') return <Badge tone="danger">Failed</Badge>
-  return <Badge tone="accent">{status}</Badge>
+function StatusBadge({ ok, okLabel, badLabel }: { ok: boolean; okLabel: string; badLabel: string }) {
+  return <Badge tone={ok ? 'primary' : 'danger'}>{ok ? okLabel : badLabel}</Badge>
 }
 
-function SyncRunsTable({ runs, now }: { runs: AdminSyncRun[]; now: number }) {
-  if (runs.length === 0) {
-    return <p className="px-5 py-6 text-sm text-muted">No sync runs recorded yet.</p>
-  }
+function TabLoading({ label }: { label: string }) {
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[880px] text-sm">
-        <thead>
-          <tr className="border-b border-border/70 text-left text-[11px] uppercase tracking-wider text-muted">
-            <th className="px-5 py-2.5 font-semibold">When</th>
-            <th className="px-3 py-2.5 font-semibold">Trigger</th>
-            <th className="px-3 py-2.5 font-semibold">Status</th>
-            <th className="px-3 py-2.5 text-right font-semibold">Seen</th>
-            <th className="px-3 py-2.5 text-right font-semibold">New</th>
-            <th className="px-3 py-2.5 text-right font-semibold">Updated</th>
-            <th className="px-3 py-2.5 text-right font-semibold">Deliveries</th>
-            <th className="px-3 py-2.5 text-right font-semibold">Requests</th>
-            <th className="px-5 py-2.5 text-right font-semibold">Duration</th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((run) => (
-            <tr key={run.id} className="border-b border-border/40 align-top last:border-0">
-              <td className="px-5 py-3">
-                <p className="font-semibold tabular-nums">{relativeTime(run.startedAt, now)}</p>
-                <p className="text-[11px] text-muted">{new Date(run.startedAt).toLocaleString()}</p>
-              </td>
-              <td className="px-3 py-3 capitalize">{run.trigger}</td>
-              <td className="px-3 py-3">
-                <SyncStatusBadge status={run.status} />
-                {run.error ? <p className="mt-1 max-w-[240px] text-[11px] leading-relaxed text-danger">{run.error}</p> : null}
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums">{run.matchesSeen}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{run.matchesCreated}</td>
-              <td className="px-3 py-3 text-right tabular-nums">{run.matchesUpdated}</td>
-              <td className="px-3 py-3 text-right tabular-nums">
-                <span className="font-semibold text-primary">+{run.deliveriesNew}</span>
-                <span className="text-muted"> / {run.deliveriesSkipped} skipped</span>
-              </td>
-              <td className="px-3 py-3 text-right tabular-nums">
-                {run.requestsMade ?? '—'}
-                {run.cacheHits ? <span className="text-muted"> / {run.cacheHits} cached</span> : null}
-              </td>
-              <td className="px-5 py-3 text-right tabular-nums">{run.durationMs !== null ? `${(run.durationMs / 1000).toFixed(1)}s` : '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="panel space-y-3 p-5" aria-busy="true" aria-label={label}>
+      <div className="h-4 w-40 animate-pulse rounded bg-surface-2" />
+      <div className="h-10 w-full animate-pulse rounded-xl bg-surface-2" />
+      <div className="h-10 w-2/3 animate-pulse rounded-xl bg-surface-2" />
     </div>
   )
 }
 
-const STATE_ORDER: Record<string, number> = { live: 0, upcoming: 1, completed: 2 }
-
-function MatchVisibilityPanel({
-  matches,
-  onToggle,
-  pendingId,
-  error,
-  now,
-}: {
-  matches: AdminMatchRow[]
-  onToggle: (id: string, visible: boolean) => void
-  pendingId: string | null
-  error: string | null
-  now: number
-}) {
-  const [filter, setFilter] = useState('')
-  const rows = useMemo(() => {
-    const needle = filter.trim().toLowerCase()
-    const providerRows = matches
-      .filter((match) => match.kind === 'provider')
-      .filter((match) =>
-        !needle
-          ? true
-          : [match.name, match.competition ?? '', match.teamA, match.teamB].some((text) =>
-              text.toLowerCase().includes(needle),
-            ),
-      )
-      .sort((a, b) => (STATE_ORDER[a.status] ?? 9) - (STATE_ORDER[b.status] ?? 9))
-      .slice(0, 200)
-    const demo = matches.find((match) => match.kind !== 'provider')
-    return { demo, providerRows }
-  }, [matches, filter])
-
-  return (
-    <section className="panel overflow-hidden" aria-label="Match visibility controls">
-      <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-        <div>
-          <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Match visibility</h2>
-          <p className="text-xs text-muted">Hidden matches disappear from the public list, match centre and API.</p>
-        </div>
-        <div className="relative w-full sm:w-64">
-          <label htmlFor="admin-match-search" className="sr-only">
-            Filter matches
-          </label>
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
-          <Input
-            id="admin-match-search"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder="Filter by team or competition"
-            className="w-full pl-10"
-          />
-        </div>
-      </header>
-      {error ? (
-        <p role="alert" className="border-t border-danger/30 bg-danger/10 px-5 py-2.5 text-sm text-danger">
-          {error}
-        </p>
-      ) : null}
-      <div className="max-h-[460px] overflow-auto border-t border-border/70">
-        <table className="w-full min-w-[640px] text-sm">
-          <thead className="sticky top-0 z-10 bg-surface">
-            <tr className="border-b border-border/70 text-left text-[11px] uppercase tracking-wider text-muted">
-              <th className="px-5 py-2.5 font-semibold">Match</th>
-              <th className="px-3 py-2.5 font-semibold">Status</th>
-              <th className="px-3 py-2.5 font-semibold">Synced</th>
-              <th className="px-5 py-2.5 text-right font-semibold">Visible</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.demo ? (
-              <tr className="border-b border-border/40">
-                <td className="px-5 py-3">
-                  <p className="font-semibold">{rows.demo.name}</p>
-                  <p className="text-[11px] text-muted">Permanent demo match · ID demo</p>
-                </td>
-                <td className="px-3 py-3">
-                  <Badge tone="primary">Demo live</Badge>
-                </td>
-                <td className="px-3 py-3 text-xs text-muted">Simulated 24/7</td>
-                <td className="px-5 py-3 text-right">
-                  <Badge tone="outline">Always visible</Badge>
-                </td>
-              </tr>
-            ) : null}
-            {rows.providerRows.map((match) => (
-              <tr key={match.id} className="border-b border-border/40 last:border-0">
-                <td className="px-5 py-3">
-                  <p className="font-semibold">{match.name}</p>
-                  <p className="line-clamp-1 text-[11px] text-muted">
-                    {match.sourceType === 'CRICBUZZ' ? 'Live feed' : match.sourceType} · {match.competition ?? 'competition n/a'} ·{' '}
-                    {match.matchType ?? 'format n/a'} · source {match.sourceMatchId ?? 'n/a'} · internal {match.id}
-                  </p>
-                </td>
-                <td className="px-3 py-3">
-                  <Badge tone={match.status === 'live' ? 'primary' : match.status === 'upcoming' ? 'accent' : 'outline'}>
-                    {match.status}
-                  </Badge>
-                </td>
-                <td className="px-3 py-3 text-xs text-muted">
-                  {match.lastSyncedAt ? relativeTime(match.lastSyncedAt, now) : 'never'}
-                </td>
-                <td className="px-5 py-3 text-right">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={match.visible}
-                    aria-label={`${match.visible ? 'Hide' : 'Show'} ${match.name}`}
-                    disabled={pendingId === match.id}
-                    onClick={() => onToggle(match.id, !match.visible)}
-                    className={cn(
-                      'relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-50',
-                      match.visible ? 'bg-primary' : 'bg-surface-2 border border-border',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'inline-block size-4.5 rounded-full bg-background shadow transition-transform',
-                        match.visible ? 'translate-x-[22px]' : 'translate-x-[3px]',
-                      )}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {rows.providerRows.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-5 py-6 text-sm text-muted">
-                  {filter ? 'No matches match that filter.' : 'No synced matches yet.'}
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
-    </section>
-  )
-}
-
-function UsersPanel({
-  users,
-  loading,
-  search,
-  onSearch,
-  onRoleChange,
-  pendingId,
-  error,
-}: {
-  users: AdminUser[]
-  loading: boolean
-  search: string
-  onSearch: (value: string) => void
-  onRoleChange: (user: AdminUser, role: Role) => void
-  pendingId: string | null
-  error: string | null
-}) {
-  return (
-    <section className="panel overflow-hidden" aria-label="User management">
-      <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-        <div>
-          <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Users</h2>
-          <p className="text-xs text-muted">Promote trusted fans to admin, or demote them back. The last admin cannot be removed.</p>
-        </div>
-        <div className="relative w-full sm:w-64">
-          <label htmlFor="admin-user-search" className="sr-only">
-            Search users
-          </label>
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
-          <Input
-            id="admin-user-search"
-            value={search}
-            onChange={(event) => onSearch(event.target.value)}
-            placeholder="Search name or email"
-            className="w-full pl-10"
-          />
-        </div>
-      </header>
-      {error ? (
-        <p role="alert" className="border-t border-danger/30 bg-danger/10 px-5 py-2.5 text-sm text-danger">
-          {error}
-        </p>
-      ) : null}
-      {loading ? (
-        <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">Loading users...</p>
-      ) : users.length === 0 ? (
-        <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">No users found.</p>
-      ) : (
-        <div className="overflow-x-auto border-t border-border/70">
-          <table className="w-full min-w-[640px] text-sm">
-            <thead>
-              <tr className="border-b border-border/70 text-left text-[11px] uppercase tracking-wider text-muted">
-                <th className="px-5 py-2.5 font-semibold">User</th>
-                <th className="px-3 py-2.5 font-semibold">Role</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Predictions</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Chat</th>
-                <th className="px-5 py-2.5 text-right font-semibold">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <tr key={user.id} className="border-b border-border/40 last:border-0">
-                  <td className="px-5 py-3">
-                    <p className="font-semibold">{user.name}</p>
-                    <p className="text-[11px] text-muted">{user.email}</p>
-                  </td>
-                  <td className="px-3 py-3">
-                    <Badge tone={user.role === 'admin' ? 'accent' : 'outline'}>{user.role}</Badge>
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums">{user.predictions}</td>
-                  <td className="px-3 py-3 text-right tabular-nums">{user.chatMessages}</td>
-                  <td className="px-5 py-3 text-right">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      loading={pendingId === user.id}
-                      onClick={() => onRoleChange(user, user.role === 'admin' ? 'fan' : 'admin')}
-                    >
-                      {user.role === 'admin' ? 'Make fan' : 'Make admin'}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  )
-}
-
 export function AdminPage() {
-  useTitle('Admin dashboard')
+  useTitle('Admin panel')
   const now = useNow(15_000)
   const queryClient = useQueryClient()
-  const [syncFeedback, setSyncFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
-  const [visibilityError, setVisibilityError] = useState<string | null>(null)
-  const [roleError, setRoleError] = useState<string | null>(null)
-  const [userSearch, setUserSearch] = useState('')
-  const [userQuery, setUserQuery] = useState('')
+  const currentUser = useAuthStore((state) => state.user)
+  const [tab, setTab] = useState<AdminTab>('dashboard')
+  const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const [chatMatchId, setChatMatchId] = useState('')
+  const [chatFlaggedOnly, setChatFlaggedOnly] = useState(false)
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setUserQuery(userSearch.trim()), 300)
-    return () => window.clearTimeout(timer)
-  }, [userSearch])
+  // Live feed counts come straight from https://cricbuzzscrapper.onrender.com/api/matches/all.
+  const { data: cricketData, isError: cricketError } = useCricketMatches()
+  const cricketCollections = useMemo(() => categorizeMatches(cricketData), [cricketData])
 
   const overviewQuery = useQuery<AdminOverview>({
     queryKey: ['admin-overview'],
@@ -361,56 +137,65 @@ export function AdminPage() {
   })
 
   const usersQuery = useQuery({
-    queryKey: ['admin-users', userQuery],
-    queryFn: () => api.admin.users(userQuery),
+    queryKey: ['admin-users'],
+    queryFn: () => api.admin.users(),
+    enabled: tab === 'users',
     refetchInterval: 30_000,
   })
 
-  const syncMutation = useMutation({
-    mutationFn: () => api.admin.sync(),
-    onMutate: () => setSyncFeedback(null),
-    onSuccess: (result) => {
-      setSyncFeedback({
+  const chatQuery = useQuery({
+    queryKey: ['admin-chat', chatMatchId, chatFlaggedOnly],
+    queryFn: () => api.admin.chat({ matchId: chatMatchId || undefined, flagged: chatFlaggedOnly, limit: 100 }),
+    enabled: tab === 'chat',
+    refetchInterval: 8_000,
+  })
+
+  const overview = overviewQuery.data
+  const demoMatchId = overview?.simulator.match?.id ?? 'demo'
+
+  const simulateMutation = useMutation({
+    mutationFn: (action: 'start' | 'stop' | 'tick') => api.admin.simulate(demoMatchId, action),
+    onSuccess: (_result, action) => {
+      setFeedback({
         tone: 'ok',
-        text: `Sync finished: ${result.outcome.matchesSeen} matches seen, ${result.outcome.matchesCreated} new, ${result.outcome.matchesUpdated} updated · ${result.outcome.deliveriesNew} new deliveries (${result.outcome.deliveriesSkipped} skipped) in ${(result.outcome.durationMs / 1000).toFixed(1)}s · ${result.outcome.requestsMade ?? '—'} source requests, ${result.outcome.cacheHits ?? '—'} cached.`,
+        text:
+          action === 'tick'
+            ? 'Manual tick bowled one demo delivery.'
+            : action === 'start'
+              ? 'Demo simulator started.'
+              : 'Demo simulator stopped.',
       })
       void queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
       void queryClient.invalidateQueries({ queryKey: ['matches'] })
     },
-    onError: (error) => setSyncFeedback({ tone: 'error', text: errorMessage(error, 'The live sync failed.') }),
+    onError: (error) => setFeedback({ tone: 'error', text: errorMessage(error, 'Could not update the demo simulator.') }),
   })
 
-  const visibilityMutation = useMutation({
-    mutationFn: (input: { id: string; visible: boolean }) => api.admin.setVisibility(input.id, input.visible),
-    onMutate: () => setVisibilityError(null),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
-      void queryClient.invalidateQueries({ queryKey: ['matches'] })
-    },
-    onError: (error) => setVisibilityError(errorMessage(error, 'Could not update match visibility.')),
-  })
-
-  const roleMutation = useMutation({
-    mutationFn: (input: { id: string; role: Role }) => api.admin.setUserRole(input.id, input.role),
-    onMutate: () => setRoleError(null),
-    onSuccess: () => {
+  const statusMutation = useMutation({
+    mutationFn: (input: { userId: string; active: boolean }) => api.admin.setUserStatus(input.userId, input.active),
+    onSuccess: (result) => {
+      setFeedback({ tone: 'ok', text: `${result.user.name} was ${result.user.active ? 'activated' : 'deactivated'}.` })
       void queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin-chat'] })
       void queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
     },
-    onError: (error) => setRoleError(errorMessage(error, 'Could not update the user role.')),
+    onError: (error) => setFeedback({ tone: 'error', text: errorMessage(error, 'Could not update the account status.') }),
   })
 
-  const overview = overviewQuery.data
+  const deleteMessageMutation = useMutation({
+    mutationFn: (messageId: string) => api.admin.deleteChatMessage(messageId),
+    onSuccess: () => {
+      setFeedback({ tone: 'ok', text: 'Chat message removed.' })
+      void queryClient.invalidateQueries({ queryKey: ['admin-chat'] })
+    },
+    onError: (error) => setFeedback({ tone: 'error', text: errorMessage(error, 'Could not delete the message.') }),
+  })
 
   if (overviewQuery.isLoading) {
     return (
       <div className="space-y-4" aria-busy="true">
-        <div className="h-10 w-64 animate-pulse rounded bg-surface-2" />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="panel h-28 animate-pulse" />
-          ))}
-        </div>
+        <div className="h-10 w-56 animate-pulse rounded bg-surface-2" />
+        <TabLoading label="Loading admin panel" />
       </div>
     )
   }
@@ -420,8 +205,10 @@ export function AdminPage() {
       <div className="panel flex items-start gap-3 border-danger/40 p-5" role="alert">
         <TriangleAlert className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden="true" />
         <div>
-          <p className="font-semibold">We couldn&apos;t load the admin dashboard</p>
-          <p className="mt-0.5 text-sm text-muted">{errorMessage(overviewQuery.error, 'Please try again in a moment.')}</p>
+          <p className="font-semibold">We couldn&apos;t load the admin panel</p>
+          <p className="mt-0.5 text-sm text-muted">
+            {errorMessage(overviewQuery.error, 'The backend admin API is unavailable right now.')}
+          </p>
           <Button variant="outline" size="sm" className="mt-3" onClick={() => void overviewQuery.refetch()}>
             <RefreshCw className="size-4" aria-hidden="true" />
             Try again
@@ -431,236 +218,492 @@ export function AdminPage() {
     )
   }
 
-  const { provider, simulator, ai, realtime, summary } = overview
-  const scraper = provider.scraper
-  const scraperHealthy = scraper.reachable && scraper.state === 'ok'
+  const simulator = overview.simulator
+  const simulatorActive =
+    simulator.active ?? (simulator.enabled && simulator.running && simulator.match?.status === 'live')
+  const simulatorLabel = !simulator.enabled ? 'Disabled' : simulatorActive ? 'Running' : 'Stopped'
+  const demoStatus = simulator.match?.status ?? 'Not seeded'
+  const system = overview.system
+  const aiStatus = system?.ai ?? overview.ai
+  const systemErrors = system?.errors ?? overview.failedRuns.slice(0, 8).map((run) => ({
+    at: run.startedAt,
+    source: 'provider-sync',
+    message: run.error ?? 'Sync run failed',
+  }))
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="eyebrow text-primary">Platform management</p>
-          <h1 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-tight sm:text-5xl">
-            Admin dashboard
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted text-pretty">
-            Live data-service health, scraper status, match visibility, the demo simulator and user management.
-            Auto-refreshes every 15 seconds.
-          </p>
-        </div>
-        <Button onClick={() => syncMutation.mutate()} loading={syncMutation.isPending}>
-          <RefreshCw className="size-4" aria-hidden="true" />
-          Sync live data now
-        </Button>
+    <div className="space-y-5">
+      <header>
+        <p className="eyebrow text-primary">Platform management</p>
+        <h1 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-tight sm:text-5xl">
+          Admin panel
+        </h1>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted text-pretty">
+          Compact controls for the live feed, demo simulator, fan accounts, chat moderation and system health.
+        </p>
       </header>
 
-      {syncFeedback ? (
+      {feedback ? (
         <div
-          role={syncFeedback.tone === 'error' ? 'alert' : 'status'}
+          role={feedback.tone === 'error' ? 'alert' : 'status'}
           className={cn(
-            'panel flex items-start gap-2.5 px-4 py-3 text-sm',
-            syncFeedback.tone === 'ok' ? 'border-primary/40 bg-primary/8 text-primary' : 'border-danger/40 bg-danger/10 text-danger',
+            'panel flex items-start gap-2.5 px-4 py-2.5 text-sm',
+            feedback.tone === 'ok'
+              ? 'border-primary/40 bg-primary/8 text-primary'
+              : 'border-danger/40 bg-danger/10 text-danger',
           )}
         >
-          {syncFeedback.tone === 'ok' ? (
+          {feedback.tone === 'ok' ? (
             <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           ) : (
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           )}
-          <span>{syncFeedback.text}</span>
+          <span>{feedback.text}</span>
         </div>
       ) : null}
 
-      <section aria-label="Live data-service status" className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Live data service</h2>
-          {provider.status.configured ? (
-            <Badge tone={scraperHealthy ? 'primary' : scraper.reachable ? 'accent' : 'danger'}>
-              {scraper.reachable ? (scraperHealthy ? 'Healthy' : `Scraper ${scraperStateLabel(scraper.state)}`) : 'Unreachable'}
-            </Badge>
-          ) : (
-            <Badge tone="outline">Not configured</Badge>
-          )}
-          {provider.stale && scraperHealthy ? <Badge tone="accent">Data delayed</Badge> : null}
-        </div>
+      <nav aria-label="Admin sections" className="panel flex gap-1 overflow-x-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {TABS.map((item) => {
+          const Icon = item.icon
+          const active = tab === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(item.id)}
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors',
+                active ? 'bg-primary text-primary-foreground' : 'text-muted hover:bg-surface-2 hover:text-foreground',
+              )}
+            >
+              <Icon className="size-4" aria-hidden="true" />
+              {item.label}
+            </button>
+          )
+        })}
+      </nav>
 
-        {!provider.status.configured ? (
-          <p className="panel px-5 py-4 text-sm text-muted">
-            The live data service API key and URL are not set, so real matches cannot sync. Deploy the data service,
-            set both variables and restart the backend.
-          </p>
-        ) : null}
-
-        {scraper.limitation ? (
-          <p role="status" className="panel border-accent/40 bg-accent/8 px-5 py-3 text-sm text-accent">
-            {scraper.limitation}
-          </p>
-        ) : null}
-
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatTile
-            label="Last successful sync"
-            value={provider.lastSuccessAt ? relativeTime(provider.lastSuccessAt, now) : 'Never'}
+      {tab === 'dashboard' ? (
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Admin dashboard">
+          <StatCard label="Total registered users" value={String(overview.summary.users)} hint="All accounts in the database" tone="primary" />
+          <StatCard
+            label="Available matches"
+            value={cricketData ? String(cricketCollections.counts.all) : '—'}
             hint={
-              provider.lastSuccessAt
-                ? `Last attempt ${provider.lastAttemptAt ? relativeTime(provider.lastAttemptAt, now) : 'n/a'}`
-                : 'No sync has completed yet'
+              cricketData
+                ? `${cricketCollections.counts.live} live · ${cricketCollections.counts.upcoming} upcoming · ${cricketCollections.counts.results} results`
+                : cricketError
+                  ? 'Live feed unavailable'
+                  : 'Loading /api/matches/all...'
             }
-            tone={provider.stale ? 'accent' : 'primary'}
+            tone="primary"
           />
-          <StatTile
-            label="Scraper health"
-            value={scraper.reachable ? scraperStateLabel(scraper.state) : 'Unreachable'}
+          <StatCard
+            label="Live matches"
+            value={cricketData ? String(cricketCollections.counts.live) : '—'}
+            hint="In-progress matches from cricbuzzscrapper.onrender.com/api/matches/all"
+            tone={cricketCollections.counts.live > 0 ? 'primary' : 'default'}
+          />
+          <StatCard
+            label="Demo match"
+            value={demoStatus === 'live' ? 'Live' : demoStatus}
             hint={
-              scraper.reachable
-                ? `${scraper.requestsMade} requests · ${scraper.cacheHits} cached · limit ${scraper.rateLimitPerMinute}/min`
-                : (scraper.limitation ?? 'The python data service did not answer')
+              simulator.match
+                ? `Cycle ${simulator.match.currentCycle} · innings ${simulator.match.currentInnings} · ${simulator.match.balls.toLocaleString()} deliveries`
+                : 'Seed the demo match to enable the simulator'
             }
-            tone={scraperHealthy ? 'primary' : 'danger'}
+            tone={statusTone(demoStatus)}
           />
-          <StatTile
-            label="Next auto sync"
-            value={provider.autoSync.nextAt ? timeUntil(provider.autoSync.nextAt, now) : 'Off'}
-            hint={
-              provider.autoSync.enabled
-                ? `Ingest live every ≥${Math.round(provider.autoSync.liveIntervalMs / 1000)}s · idle every ${Math.round(provider.autoSync.idleIntervalMs / 60_000)}m`
-                : 'Automatic sync is disabled'
-            }
+          <StatCard
+            label="Simulator"
+            value={simulatorLabel}
+            hint={`${simulator.enabled ? 'Enabled' : 'Disabled'} · ball every ${(simulator.intervalMs / 1000).toFixed(1)}s`}
+            tone={simulatorActive ? 'primary' : simulator.enabled ? 'accent' : 'danger'}
           />
-          <StatTile
-            label="Active matches discovered"
-            value={String(scraper.activeMatches)}
-            hint={`${scraper.discovered.total} tracked · ${scraper.discovered.live} live · ${scraper.discovered.upcoming} upcoming · ${scraper.discovered.completed} completed`}
-            tone={scraper.activeMatches > 0 ? 'primary' : 'default'}
+          <StatCard
+            label="Stored matches"
+            value={String(overview.matches.length)}
+            hint="Demo + synced provider matches in the database"
           />
-        </div>
-      </section>
+        </section>
+      ) : null}
 
-      <section className="panel overflow-hidden" aria-label="Sync history">
-        <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-          <div>
-            <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Synchronization log</h2>
-            <p className="text-xs text-muted">Most recent sync runs, newest first.</p>
-          </div>
-          <History className="size-5 text-muted" aria-hidden="true" />
-        </header>
-        <div className="border-t border-border/70">
-          <SyncRunsTable runs={overview.syncRuns} now={now} />
-        </div>
-      </section>
-
-      <MatchVisibilityPanel
-        matches={overview.matches}
-        now={now}
-        pendingId={visibilityMutation.isPending ? (visibilityMutation.variables?.id ?? null) : null}
-        error={visibilityError}
-        onToggle={(id, visible) => visibilityMutation.mutate({ id, visible })}
-      />
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="panel p-5" aria-label="Demo simulator status">
-          <div className="flex items-center gap-2">
-            <Radio className="size-5 text-primary" aria-hidden="true" />
-            <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Demo simulator</h2>
-          </div>
-          <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-            <div className="rounded-xl bg-surface-2/60 px-3 py-2.5">
-              <dt className="eyebrow">Simulator</dt>
-              <dd className="mt-1 font-semibold">{simulator.enabled ? (simulator.running ? 'Running' : 'Enabled, not running') : 'Disabled'}</dd>
+      {tab === 'matches' ? (
+        <div className="space-y-5">
+          <section className="panel p-5" aria-label="Demo simulator controls">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Radio className="size-5 text-primary" aria-hidden="true" />
+                <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Demo simulator</h2>
+                <Badge tone={simulatorActive ? 'primary' : simulator.enabled ? 'accent' : 'danger'}>{simulatorLabel}</Badge>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={simulateMutation.isPending && simulateMutation.variables === 'start'}
+                  disabled={!simulator.enabled || simulatorActive}
+                  onClick={() => simulateMutation.mutate('start')}
+                >
+                  <Play className="size-4" aria-hidden="true" />
+                  Start
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={simulateMutation.isPending && simulateMutation.variables === 'stop'}
+                  disabled={!simulator.enabled || !simulatorActive}
+                  onClick={() => simulateMutation.mutate('stop')}
+                >
+                  <Square className="size-4" aria-hidden="true" />
+                  Stop
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={simulateMutation.isPending && simulateMutation.variables === 'tick'}
+                  disabled={!simulator.match}
+                  onClick={() => simulateMutation.mutate('tick')}
+                >
+                  <FastForward className="size-4" aria-hidden="true" />
+                  Manual tick
+                </Button>
+              </div>
             </div>
-            <div className="rounded-xl bg-surface-2/60 px-3 py-2.5">
-              <dt className="eyebrow">Leadership</dt>
-              <dd className="mt-1 font-semibold">{simulator.leader ? 'This instance leads' : 'Standby instance'}</dd>
-            </div>
-            <div className="rounded-xl bg-surface-2/60 px-3 py-2.5">
-              <dt className="eyebrow">Ball interval</dt>
-              <dd className="mt-1 font-semibold tabular-nums">{(simulator.intervalMs / 1000).toFixed(1)}s</dd>
-            </div>
-            <div className="rounded-xl bg-surface-2/60 px-3 py-2.5">
-              <dt className="eyebrow">Demo cycle</dt>
-              <dd className="mt-1 font-semibold tabular-nums">
-                {simulator.match ? `Cycle ${simulator.match.currentCycle} · innings ${simulator.match.currentInnings}` : 'No demo match'}
-              </dd>
-            </div>
-          </dl>
-          {simulator.match ? (
-            <p className="mt-3 text-xs text-muted">
-              Demo match {simulator.match.id} is {simulator.match.status} with {simulator.match.balls.toLocaleString()} deliveries stored.
+            <p className="mt-3 text-xs leading-relaxed text-muted">
+              {simulator.match
+                ? `Demo match ${simulator.match.id} is ${simulator.match.status} · T${simulator.match.totalOvers} · cycle ${simulator.match.currentCycle}, innings ${simulator.match.currentInnings}.`
+                : 'No demo match found in the database yet.'}
             </p>
-          ) : null}
+          </section>
+
+          <section className="panel overflow-hidden" aria-label="All matches">
+            <header className="flex items-center justify-between gap-3 px-5 py-3.5">
+              <div>
+                <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Matches</h2>
+                <p className="text-xs text-muted">All matches stored by the backend with their current status.</p>
+              </div>
+              <Badge tone="outline">{overview.matches.length}</Badge>
+            </header>
+            {overview.matches.length === 0 ? (
+              <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">No matches stored yet.</p>
+            ) : (
+              <div className="max-h-[460px] overflow-auto border-t border-border/70">
+                <table className="w-full min-w-[640px] text-sm">
+                  <thead className="sticky top-0 z-10 bg-surface">
+                    <tr className="border-b border-border/70 text-left text-[11px] uppercase tracking-wider text-muted">
+                      <th className="px-5 py-2.5 font-semibold">Match</th>
+                      <th className="px-3 py-2.5 font-semibold">Type</th>
+                      <th className="px-3 py-2.5 font-semibold">Status</th>
+                      <th className="px-5 py-2.5 text-right font-semibold">Last synced</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {overview.matches.map((match) => (
+                      <tr key={match.id} className="border-b border-border/40 align-top last:border-0">
+                        <td className="px-5 py-3">
+                          <p className="font-semibold">{match.name}</p>
+                          <p className="line-clamp-1 text-[11px] text-muted">
+                            ID {match.id}
+                            {match.sourceMatchId ? ` · source ${match.sourceMatchId}` : ''}
+                            {match.competition ? ` · ${match.competition}` : ''}
+                            {match.matchType ? ` · ${match.matchType}` : ''}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <Badge tone={match.kind === 'demo' ? 'accent' : 'outline'}>
+                            {match.kind === 'demo' ? 'Demo' : match.sourceType === 'CRICBUZZ' ? 'Live feed' : match.sourceType}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-3">
+                          <Badge tone={statusTone(match.status)}>{match.status}</Badge>
+                        </td>
+                        <td className="px-5 py-3 text-right text-xs text-muted">
+                          {match.lastSyncedAt ? relativeTime(match.lastSyncedAt, now) : 'never'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      ) : null}
+
+      {tab === 'users' ? (
+        <section className="panel overflow-hidden" aria-label="User management">
+          <header className="flex items-center justify-between gap-3 px-5 py-3.5">
+            <div>
+              <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Users</h2>
+              <p className="text-xs text-muted">Activate or deactivate accounts. Deactivated fans cannot sign in, chat or predict.</p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void usersQuery.refetch()} loading={usersQuery.isFetching}>
+              <RefreshCw className="size-4" aria-hidden="true" />
+              Refresh
+            </Button>
+          </header>
+          {usersQuery.isLoading ? (
+            <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">Loading users...</p>
+          ) : usersQuery.isError ? (
+            <p role="alert" className="border-t border-border/70 px-5 py-4 text-sm text-danger">
+              {errorMessage(usersQuery.error, 'Could not load users.')}
+            </p>
+          ) : (usersQuery.data?.users ?? []).length === 0 ? (
+            <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">No users found.</p>
+          ) : (
+            <div className="overflow-x-auto border-t border-border/70">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead>
+                  <tr className="border-b border-border/70 text-left text-[11px] uppercase tracking-wider text-muted">
+                    <th className="px-5 py-2.5 font-semibold">Name</th>
+                    <th className="px-3 py-2.5 font-semibold">Email</th>
+                    <th className="px-3 py-2.5 font-semibold">Role</th>
+                    <th className="px-3 py-2.5 font-semibold">Status</th>
+                    <th className="px-5 py-2.5 text-right font-semibold">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(usersQuery.data?.users ?? []).map((user: AdminUser) => {
+                    const self = currentUser?.id === user.id
+                    const pending = statusMutation.isPending && statusMutation.variables?.userId === user.id
+                    return (
+                      <tr key={user.id} className="border-b border-border/40 last:border-0">
+                        <td className="px-5 py-3 font-semibold">
+                          {user.name}
+                          {self ? <span className="ml-2 text-[11px] font-normal text-muted">(you)</span> : null}
+                        </td>
+                        <td className="px-3 py-3 text-xs text-muted">{user.email}</td>
+                        <td className="px-3 py-3">
+                          <Badge tone={user.role === 'admin' ? 'accent' : 'outline'}>{user.role.toUpperCase()}</Badge>
+                        </td>
+                        <td className="px-3 py-3">
+                          <StatusBadge ok={user.active} okLabel="ACTIVE" badLabel="DISABLED" />
+                        </td>
+                        <td className="px-5 py-3 text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            loading={pending}
+                            disabled={self && user.active}
+                            title={self && user.active ? 'You cannot deactivate your own admin account.' : undefined}
+                            onClick={() => statusMutation.mutate({ userId: user.id, active: !user.active })}
+                          >
+                            {user.active ? (
+                              <>
+                                <Ban className="size-3.5" aria-hidden="true" />
+                                Deactivate
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="size-3.5" aria-hidden="true" />
+                                Activate
+                              </>
+                            )}
+                          </Button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
+      ) : null}
 
-        <section className="panel p-5" aria-label="Platform status">
-          <div className="flex items-center gap-2">
-            <Database className="size-5 text-primary" aria-hidden="true" />
-            <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Platform status</h2>
-          </div>
-          <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-            <div className="rounded-xl bg-surface-2/60 px-3 py-2.5">
-              <dt className="eyebrow">AI engine</dt>
-              <dd className="mt-1 flex items-center gap-1.5 font-semibold">
-                <Bot className="size-4 text-primary" aria-hidden="true" />
-                {ai.available ? `${ai.provider} · ${ai.model}` : 'Fallback templates'}
-              </dd>
+      {tab === 'chat' ? (
+        <section className="panel overflow-hidden" aria-label="Fan chat moderation">
+          <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+            <div>
+              <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Fan chat moderation</h2>
+              <p className="text-xs text-muted">Review messages, remove inappropriate ones and ban abusive accounts.</p>
             </div>
-            <div className="rounded-xl bg-surface-2/60 px-3 py-2.5">
-              <dt className="eyebrow">Live connections</dt>
-              <dd className="mt-1 font-semibold tabular-nums">{realtime.connections}</dd>
+            <div className="flex flex-wrap items-center gap-2">
+              <label htmlFor="admin-chat-match" className="sr-only">
+                Filter chat by match
+              </label>
+              <select
+                id="admin-chat-match"
+                value={chatMatchId}
+                onChange={(event) => setChatMatchId(event.target.value)}
+                className="h-9 max-w-[240px] rounded-xl border border-border bg-surface-2 px-3 text-xs font-semibold text-foreground"
+              >
+                <option value="">All matches</option>
+                {overview.matches.map((match) => (
+                  <option key={match.id} value={match.id}>
+                    {match.name} ({match.id})
+                  </option>
+                ))}
+              </select>
+              <Button
+                variant={chatFlaggedOnly ? 'primary' : 'outline'}
+                size="sm"
+                aria-pressed={chatFlaggedOnly}
+                onClick={() => setChatFlaggedOnly((value) => !value)}
+              >
+                <ShieldAlert className="size-4" aria-hidden="true" />
+                Flagged only
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void chatQuery.refetch()} loading={chatQuery.isFetching}>
+                <RefreshCw className="size-4" aria-hidden="true" />
+                Refresh
+              </Button>
             </div>
-            <div className="rounded-xl bg-surface-2/60 px-3 py-2.5">
-              <dt className="eyebrow">Commentary queue</dt>
-              <dd className="mt-1 font-semibold tabular-nums">
-                {realtime.commentaryQueue.active} active · {realtime.commentaryQueue.pending} waiting
-              </dd>
+          </header>
+          {chatQuery.isLoading ? (
+            <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">Loading chat messages...</p>
+          ) : chatQuery.isError ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 px-5 py-4">
+              <p role="alert" className="text-sm text-danger">
+                {errorMessage(chatQuery.error, 'Could not load chat messages.')}
+              </p>
+              <Button variant="outline" size="sm" onClick={() => void chatQuery.refetch()}>
+                Try again
+              </Button>
             </div>
-            <div className="rounded-xl bg-surface-2/60 px-3 py-2.5">
-              <dt className="eyebrow">Synced matches</dt>
-              <dd className="mt-1 font-semibold tabular-nums">
-                {Object.values(summary.providerMatches).reduce((total, count) => total + count, 0)}
-                <span className="font-normal text-muted">
-                  {' '}
-                  ({Object.entries(summary.providerMatches).map(([state, count]) => `${count} ${state}`).join(' · ') || 'none'})
-                </span>
-              </dd>
-            </div>
-          </dl>
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-muted">
-            <Users className="size-3.5" aria-hidden="true" />
-            {summary.users} registered users · {overview.matches.length} matches stored
-          </p>
+          ) : (chatQuery.data?.messages ?? []).length === 0 ? (
+            <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">
+              {chatFlaggedOnly ? 'No flagged messages for this filter.' : 'No chat messages yet.'}
+            </p>
+          ) : (
+            <ul className="divide-y divide-border/60 border-t border-border/70">
+              {(chatQuery.data?.messages ?? []).map((message: AdminChatMessage) => {
+                const deleting = deleteMessageMutation.isPending && deleteMessageMutation.variables === message.id
+                const banning = statusMutation.isPending && statusMutation.variables?.userId === message.userId
+                return (
+                  <li key={message.id} className="flex flex-col gap-2 px-5 py-3.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                      <span className="font-semibold text-foreground/90">{message.userName}</span>
+                      <span>{message.userEmail}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{message.matchName}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{relativeTime(message.createdAt, now)}</span>
+                      {message.flagged ? (
+                        <Badge tone="danger">
+                          <ShieldAlert className="size-3" aria-hidden="true" />
+                          Flagged{message.flagReason ? `: ${message.flagReason}` : ''}
+                        </Badge>
+                      ) : null}
+                      {!message.userActive ? <Badge tone="outline">User banned</Badge> : null}
+                    </div>
+                    <p className="break-words text-sm leading-relaxed text-foreground">{message.text}</p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={deleting}
+                        onClick={() => deleteMessageMutation.mutate(message.id)}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                        Delete message
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={banning}
+                        onClick={() => statusMutation.mutate({ userId: message.userId, active: !message.userActive })}
+                      >
+                        {message.userActive ? (
+                          <>
+                            <Ban className="size-3.5" aria-hidden="true" />
+                            Ban user
+                          </>
+                        ) : (
+                          <>
+                            <UserCheck className="size-3.5" aria-hidden="true" />
+                            Unban user
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </section>
-      </div>
+      ) : null}
 
-      <UsersPanel
-        users={usersQuery.data?.users ?? []}
-        loading={usersQuery.isLoading}
-        search={userSearch}
-        onSearch={setUserSearch}
-        pendingId={roleMutation.isPending ? (roleMutation.variables?.id ?? null) : null}
-        error={
-          roleError ??
-          (usersQuery.isError ? errorMessage(usersQuery.error, 'Could not load users.') : null)
-        }
-        onRoleChange={(user, role) => roleMutation.mutate({ id: user.id, role })}
-      />
-
-      {overview.failedRuns.length > 0 ? (
-        <section className="panel border-danger/30 p-5" aria-label="Failed syncs">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="size-5 text-danger" aria-hidden="true" />
-            <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Recent failed syncs</h2>
-          </div>
-          <ul className="mt-3 space-y-2 text-sm">
-            {overview.failedRuns.map((run) => (
-              <li key={run.id} className="rounded-xl border border-danger/25 bg-danger/5 px-3.5 py-2.5">
-                <p className="font-semibold text-danger">
-                  {new Date(run.startedAt).toLocaleString()} · {run.trigger}
+      {tab === 'system' ? (
+        <div className="space-y-5">
+          <section className="grid gap-4 sm:grid-cols-2" aria-label="System status">
+            <div className="panel flex items-start justify-between gap-3 p-4">
+              <div>
+                <p className="eyebrow">Backend health</p>
+                <p className="mt-1 font-semibold">{system?.backend.status === 'ok' || !system ? 'Online' : system.backend.status}</p>
+                <p className="mt-1 text-xs text-muted">
+                  Uptime {formatUptime(system?.backend.uptimeSeconds ?? 0)}
+                  {system?.backend.nodeEnv ? ` · ${system.backend.nodeEnv}` : ''}
                 </p>
-                <p className="mt-0.5 break-words text-xs text-muted">{run.error ?? 'Unknown error'}</p>
-              </li>
-            ))}
-          </ul>
-        </section>
+              </div>
+              <Activity className="size-5 text-primary" aria-hidden="true" />
+            </div>
+            <div className="panel flex items-start justify-between gap-3 p-4">
+              <div>
+                <p className="eyebrow">Database connection</p>
+                <p className="mt-1 font-semibold">{system ? (system.database.connected ? 'Connected' : 'Disconnected') : 'Connected'}</p>
+                <p className="mt-1 text-xs text-muted">
+                  {system?.database.connected
+                    ? `PostgreSQL · ${system.database.latencyMs ?? 0}ms`
+                    : (system?.database.error ?? 'Prisma query check')}
+                </p>
+              </div>
+              <Database className="size-5 text-primary" aria-hidden="true" />
+            </div>
+            <div className="panel flex items-start justify-between gap-3 p-4">
+              <div>
+                <p className="eyebrow">WebSocket status</p>
+                <p className="mt-1 font-semibold">
+                  {system?.websocket.status === 'ok' || !system ? 'Online' : system.websocket.status}
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  {system?.websocket.connections ?? overview.realtime.connections} connections ·{' '}
+                  {system?.websocket.rooms ?? Object.keys(overview.realtime.perMatch).length} rooms
+                </p>
+              </div>
+              <Wifi className="size-5 text-primary" aria-hidden="true" />
+            </div>
+            <div className="panel flex items-start justify-between gap-3 p-4">
+              <div>
+                <p className="eyebrow">AI service (Groq / Gemini)</p>
+                <p className="mt-1 flex items-center gap-1.5 font-semibold">
+                  <Bot className="size-4 text-primary" aria-hidden="true" />
+                  {aiServiceLabel(aiStatus)}
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  {aiStatus.available ? (aiStatus.model ?? 'Model configured') : 'Fallback templates in use'}
+                </p>
+              </div>
+              <Badge tone={aiStatus.available ? 'primary' : 'accent'}>
+                {aiStatus.available ? 'Available' : 'Fallback'}
+              </Badge>
+            </div>
+          </section>
+
+          <section className="panel overflow-hidden" aria-label="Recent system errors">
+            <header className="flex items-center gap-2 px-5 py-3.5">
+              <TriangleAlert className="size-5 text-danger" aria-hidden="true" />
+              <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Recent system errors</h2>
+            </header>
+            {systemErrors.length === 0 ? (
+              <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">No recent system errors.</p>
+            ) : (
+              <ul className="divide-y divide-border/60 border-t border-border/70">
+                {systemErrors.slice(0, 8).map((entry, index) => (
+                  <li key={`${entry.at}-${index}`} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-5 py-3 text-sm">
+                    <span className="text-xs text-muted">{relativeTime(entry.at, now)}</span>
+                    <Badge tone="outline">{entry.source}</Badge>
+                    <span className="break-words text-foreground/90">{entry.message}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
       ) : null}
     </div>
   )

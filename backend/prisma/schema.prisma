@@ -32,6 +32,8 @@ model User {
   email        String          @unique
   passwordHash String
   role         Role            @default(fan)
+  // Admins can deactivate (ban) an account; inactive accounts cannot sign in or use APIs.
+  active       Boolean         @default(true)
   createdAt    DateTime        @default(now())
 
   predictions       Prediction[]
@@ -215,6 +217,9 @@ model ChatMessage {
   matchId   String
   match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
   text      String
+  // Auto-flagged by the lightweight admin moderation heuristic (never blocks delivery).
+  flagged      Boolean  @default(false)
+  flagReason   String?
   createdAt DateTime @default(now())
 
   @@index([matchId, createdAt])

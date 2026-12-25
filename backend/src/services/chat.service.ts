@@ -1,6 +1,6 @@
 import { env } from '../config/env'
 import { acquireAdvisoryLock, prisma } from '../config/prisma'
-import { moderateMessage } from '../ai/moderation'
+import { moderateMessage, moderationFlagReason } from '../ai/moderation'
 import { publishEvent } from '../realtime/bus'
 import { AppError, notFound } from '../utils/errors'
 import { serializeChatMessage, type SerializedChatMessage } from '../utils/serializers'
@@ -49,8 +49,9 @@ export async function postChatMessage(userId: string, matchIdInput: string, text
           `You are sending messages too fast. Limit: ${env.CHAT_MAX_MESSAGES} messages every ${windowSeconds} seconds.`,
         )
       }
+      const flagReason = moderationFlagReason(text)
       return tx.chatMessage.create({
-        data: { userId, matchId, text },
+        data: { userId, matchId, text, flagged: Boolean(flagReason), flagReason },
         include: { user: { select: { name: true } } },
       })
     },

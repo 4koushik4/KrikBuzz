@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express'
 import { Prisma } from '@prisma/client'
 import { ZodError } from 'zod'
 import { env } from '../config/env'
+import { recordSystemError } from '../utils/errorLog'
 import { AppError } from '../utils/errors'
 import { logger } from '../utils/logger'
 
@@ -18,6 +19,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   if (res.headersSent) return
 
   if (err instanceof AppError) {
+    if (err.status >= 500) recordSystemError('api', `${err.status} ${err.code}: ${err.message}`)
     res.status(err.status).json({
       error: {
         code: err.code,
@@ -60,10 +62,12 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     }
   }
 
+  const message = err instanceof Error ? err.message : String(err)
+  recordSystemError('server', `${req.method} ${req.originalUrl}: ${message}`)
   logger.error('http', 'Unhandled error', {
     method: req.method,
     path: req.originalUrl,
-    error: err instanceof Error ? err.message : String(err),
+    error: message,
     stack: env.NODE_ENV === 'development' && err instanceof Error ? err.stack : undefined,
   })
   res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'Something went wrong on our side' } })

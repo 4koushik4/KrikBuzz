@@ -424,6 +424,12 @@ export interface AdminMatchRow {
   visible: boolean
 }
 
+export interface AdminSystemError {
+  at: string
+  source: string
+  message: string
+}
+
 export interface AdminOverview {
   provider: ProviderMeta & {
     status: {
@@ -447,6 +453,7 @@ export interface AdminOverview {
   simulator: {
     enabled: boolean
     running: boolean
+    active?: boolean
     leader: boolean
     intervalMs: number
     match: {
@@ -464,6 +471,13 @@ export interface AdminOverview {
     commentaryQueue: { pending: number; active: number }
   }
   ai: { available: boolean; provider: string; model: string | null }
+  system?: {
+    backend: { status: string; uptimeSeconds: number; nodeEnv: string }
+    database: { connected: boolean; latencyMs: number | null; error: string | null }
+    websocket: { status: string; connections: number; rooms: number }
+    ai: { available: boolean; provider: string; model: string | null }
+    errors: AdminSystemError[]
+  }
   serverTime: string
 }
 
@@ -472,9 +486,24 @@ export interface AdminUser {
   name: string
   email: string
   role: Role
+  active: boolean
   createdAt: string
   predictions: number
   chatMessages: number
+}
+
+export interface AdminChatMessage {
+  id: string
+  matchId: string
+  matchName: string
+  userId: string
+  userName: string
+  userEmail: string
+  userActive: boolean
+  text: string
+  flagged: boolean
+  flagReason: string | null
+  createdAt: string
 }
 
 export interface LeaderboardEntry {

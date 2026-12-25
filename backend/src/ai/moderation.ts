@@ -84,6 +84,41 @@ export function filterModerate(text: string): ModerationResult {
   return { allowed: true, reason: null, source: 'filter' }
 }
 
+const FLAG_TERMS = [
+  'idiot',
+  'stupid',
+  'loser',
+  'shut up',
+  'trash',
+  'useless',
+  'clown',
+  'dumb',
+  'moron',
+  'pathetic',
+  'scam',
+  'cheat',
+  'fixed',
+  'spam',
+]
+
+/**
+ * Lightweight heuristic that pre-flags borderline messages for the admin
+ * moderation queue. It never blocks a message; it only highlights it for review.
+ */
+export function moderationFlagReason(text: string): string | null {
+  if (LINK_PATTERN.test(text) || CONTACT_SPAM.test(text)) return 'Possible link or contact spam'
+  const normalized = text.toLowerCase()
+  for (const term of FLAG_TERMS) {
+    if (new RegExp(`\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(normalized)) {
+      return `Contains "${term}"`
+    }
+  }
+  if (text.length >= 12 && /[A-Z]/.test(text) && text === text.toUpperCase()) {
+    return 'Shouting (all caps)'
+  }
+  return null
+}
+
 /** AI moderation via the configured LLM, with the deterministic filter as backstop. */
 export async function moderateMessage(text: string): Promise<ModerationResult> {
   const preCheck = filterModerate(text)

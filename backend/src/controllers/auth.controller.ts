@@ -3,7 +3,7 @@ import { Prisma, type User } from '@prisma/client'
 import type { Request, Response } from 'express'
 import { z } from 'zod'
 import { prisma } from '../config/prisma'
-import { conflict, unauthorized } from '../utils/errors'
+import { conflict, forbidden, unauthorized } from '../utils/errors'
 import { signToken } from '../utils/jwt'
 
 const trimmedString = (min: number, max: number) =>
@@ -60,6 +60,9 @@ export async function login(req: Request, res: Response) {
   const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } })
   const valid = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH)
   if (!user || !valid) throw unauthorized('Invalid email or password', 'INVALID_CREDENTIALS')
+  if (!user.active) {
+    throw forbidden('This account has been deactivated. Contact an administrator.', 'ACCOUNT_DISABLED')
+  }
 
   res.json({ token: signToken({ sub: user.id, role: user.role }), user: publicUser(user) })
 }

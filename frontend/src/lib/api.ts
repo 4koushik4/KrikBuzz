@@ -1,4 +1,5 @@
 import type {
+  AdminChatMessage,
   AdminOverview,
   AdminSyncRun,
   AdminUser,
@@ -139,5 +140,25 @@ export const api = {
         `/api/admin/users/${encodeURIComponent(userId)}/role`,
         { method: 'PATCH', body: { role } },
       ),
+    setUserStatus: (userId: string, active: boolean) =>
+      request<{ user: Pick<AdminUser, 'id' | 'name' | 'email' | 'role' | 'active' | 'createdAt'> }>(
+        `/api/admin/users/${encodeURIComponent(userId)}/status`,
+        { method: 'PATCH', body: { active } },
+      ),
+    chat: (params: { matchId?: string; flagged?: boolean; limit?: number } = {}) => {
+      const search = new URLSearchParams()
+      if (params.matchId) search.set('matchId', params.matchId)
+      if (params.flagged) search.set('flagged', '1')
+      if (params.limit) search.set('limit', String(params.limit))
+      const query = search.toString()
+      return request<{ messages: AdminChatMessage[] }>(`/api/admin/chat${query ? `?${query}` : ''}`)
+    },
+    deleteChatMessage: (messageId: string) =>
+      request<{ ok: boolean; id: string }>(`/api/admin/chat/${encodeURIComponent(messageId)}`, { method: 'DELETE' }),
+    simulate: (matchId: string, action: 'start' | 'stop' | 'tick', outcome?: string) =>
+      request<{ ok: boolean; action: string; status?: string }>(`/api/matches/${encodeURIComponent(matchId)}/simulate`, {
+        method: 'POST',
+        body: outcome ? { action, outcome } : { action },
+      }),
   },
 }

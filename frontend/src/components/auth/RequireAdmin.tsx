@@ -17,7 +17,7 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
     return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />
   }
 
-  if (user?.role !== 'admin') {
+  if (String(user?.role ?? '').toLowerCase() !== 'admin') {
     return (
       <div className="mx-auto max-w-md py-16 text-center">
         <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-danger/15 text-danger" aria-hidden="true">
