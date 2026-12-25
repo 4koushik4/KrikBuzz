@@ -39,6 +39,11 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     setPassword('FanPass123!')
     setError(null)
   }
+  function fillDemoAdmin() {
+    setEmail('admin@krikbuzz.test')
+    setPassword('AdminPass123!')
+    setError(null)
+  }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -115,6 +120,13 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
             className="mt-2 inline-flex rounded-full border border-border px-3 py-1.5 font-semibold text-foreground transition-colors hover:border-primary/60 hover:text-primary"
           >
             Fill demo fan credentials
+          </button>
+          <button
+            type="button"
+            onClick={fillDemoAdmin}
+            className="mt-2 inline-flex rounded-full border border-border px-3 py-1.5 font-semibold text-foreground transition-colors hover:border-primary/60 hover:text-primary"
+          >
+            Fill demo admin credentials
           </button>
         </div>
       ) : null}
