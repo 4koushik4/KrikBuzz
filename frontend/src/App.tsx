@@ -4,6 +4,7 @@ import { RequireAdmin } from './components/auth/RequireAdmin'
 import { RequireAuth } from './components/auth/RequireAuth'
 import { AppShell } from './components/layout/AppShell'
 import { buttonStyles } from './components/ui/Button'
+import { CricketLiveProvider } from './context/CricketLiveProvider'
 import { useLiveMatch } from './hooks/useLiveMatch'
 import { ApiError, api } from './lib/api'
 import { AskPage } from './pages/AskPage'
@@ -94,8 +95,9 @@ function NotFoundPage() {
 export function App() {
   return (
     <BrowserRouter>
-      <ScrollToTop />
-      <Routes>
+      <CricketLiveProvider>
+        <ScrollToTop />
+        <Routes>
         <Route element={<AppLayout />}>
           <Route index element={<HomePage />} />
           <Route path="live" element={<LivePage />} />
@@ -149,7 +151,8 @@ export function App() {
           <Route path="signup" element={<SignupPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
-      </Routes>
+        </Routes>
+      </CricketLiveProvider>
     </BrowserRouter>
   )
 }

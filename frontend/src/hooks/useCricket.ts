@@ -1,22 +1,8 @@
-import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { CricketApiError, fetchAllMatches, fetchMatchUI } from '../lib/cricket-api'
-import { isTerminalMatchState } from '../lib/cricket'
+import { useContext, useEffect, useState } from 'react'
+import { CricketLiveContext, CRICKET_MATCH_POLL_MS, CRICKET_MATCHES_POLL_MS } from '../context/CricketLiveProvider'
 
-export const CRICKET_MATCHES_POLL_MS = 30_000
-export const CRICKET_MATCH_POLL_MS = 10_000
+export { CRICKET_MATCH_POLL_MS, CRICKET_MATCHES_POLL_MS }
 export const WAKE_NOTICE_MS = 4_000
-
-/** Tracks tab visibility so polling can be paused while the page is hidden. */
-export function usePageVisible(): boolean {
-  const [visible, setVisible] = useState(() => (typeof document === 'undefined' ? true : !document.hidden))
-  useEffect(() => {
-    const onChange = () => setVisible(!document.hidden)
-    document.addEventListener('visibilitychange', onChange)
-    return () => document.removeEventListener('visibilitychange', onChange)
-  }, [])
-  return visible
-}
 
 /** Shows a "waking up" hint once a load has been pending for longer than the cold-start threshold. */
 export function useSlowLoading(active: boolean, delayMs = WAKE_NOTICE_MS): boolean {
@@ -32,39 +18,74 @@ export function useSlowLoading(active: boolean, delayMs = WAKE_NOTICE_MS): boole
   return slow
 }
 
-function shouldRetry(failureCount: number, error: unknown): boolean {
-  if (error instanceof CricketApiError && error.kind !== 'network' && error.kind !== 'timeout') return false
-  return failureCount < 1
-}
-
-/** All live/recent/upcoming matches from the live data service. Polls every 30s only while the tab is visible. */
-export function useCricketMatches() {
-  const visible = usePageVisible()
-  return useQuery({
-    queryKey: ['cricket-api', 'matches'],
-    queryFn: ({ signal }) => fetchAllMatches(signal),
-    refetchInterval: visible ? CRICKET_MATCHES_POLL_MS : false,
-    refetchIntervalInBackground: false,
-    retry: shouldRetry,
-  })
+const EMPTY_QUERY = {
+  data: undefined as never,
+  isLoading: false,
+  isError: false,
+  error: null as unknown,
+  isFetching: false,
+  dataUpdatedAt: 0,
 }
 
 /**
- * Match centre detail. Polls every 10s while the tab is visible and the match is not final;
- * stops automatically once the state becomes "Complete" or "Result".
+ * All live/recent/upcoming matches, fed by the root `CricketLiveProvider` which
+ * polls every 15s regardless of the active route or tab visibility. Background
+ * refreshes update in place - `isLoading` stays true only for the first load.
+ */
+export function useCricketMatches() {
+  const context = useContext(CricketLiveContext)
+  const { matches, refetchMatches } = context
+  return {
+    data: matches.data ?? undefined,
+    isLoading: matches.isLoading,
+    isError: matches.isError,
+    error: matches.error as Error | null,
+    isFetching: matches.isFetching,
+    dataUpdatedAt: matches.dataUpdatedAt,
+    refetch: refetchMatches,
+  }
+}
+
+/**
+ * Match centre detail for the active match. The root provider polls it every 2s
+ * (also in background tabs) and stops once the state is final ("Complete" / "Result").
  */
 export function useCricketMatchUI(matchId: string | undefined) {
-  const visible = usePageVisible()
-  return useQuery({
-    queryKey: ['cricket-api', 'match', matchId],
-    enabled: Boolean(matchId),
-    queryFn: ({ signal }) => fetchMatchUI(matchId as string, signal),
-    refetchInterval: (query) => {
-      const data = query.state.data
-      if (!data || !visible) return false
-      return isTerminalMatchState(data.state) ? false : CRICKET_MATCH_POLL_MS
-    },
-    refetchIntervalInBackground: false,
-    retry: shouldRetry,
-  })
+  const context = useContext(CricketLiveContext)
+  const normalized = matchId?.trim() || null
+  const { matchDetail, activeMatchId, refetchMatchDetail, watchMatch } = context
+
+  useEffect(() => {
+    if (!normalized) return
+    watchMatch(normalized)
+    return () => watchMatch(null)
+  }, [normalized, watchMatch])
+
+  const isCurrent = Boolean(normalized) && activeMatchId === normalized
+  if (!isCurrent) {
+    return normalized
+      ? {
+          data: undefined,
+          isLoading: true,
+          isError: false,
+          error: null,
+          isFetching: false,
+          dataUpdatedAt: 0,
+          refetch: refetchMatchDetail,
+        }
+      : {
+          ...EMPTY_QUERY,
+          refetch: refetchMatchDetail,
+        }
+  }
+
+  return {
+    data: matchDetail.data ?? undefined,
+    isLoading: matchDetail.isLoading,
+    isError: matchDetail.isError,
+    error: matchDetail.error as Error | null,
+    isFetching: matchDetail.isFetching,
+    dataUpdatedAt: matchDetail.dataUpdatedAt,
+    refetch: refetchMatchDetail,
+  }
 }

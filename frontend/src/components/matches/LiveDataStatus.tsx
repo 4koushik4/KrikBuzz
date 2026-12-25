@@ -14,7 +14,7 @@ export function LiveDataStatus({ updatedAt, className }: { updatedAt?: number; c
         Live data service
       </span>
       <span>{updatedIso ? `updated ${relativeTime(updatedIso, now)}` : 'awaiting first update'}</span>
-      <span className="text-muted/80">· refreshes every 30s while this tab is visible</span>
+      <span className="text-muted/80">· refreshes every 15s automatically</span>
     </span>
   )
 }

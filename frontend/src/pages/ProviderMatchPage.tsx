@@ -160,7 +160,7 @@ export function ProviderMatchPage() {
         <RefreshCw className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
         {isFinal
           ? 'Final - live polling has stopped for this match.'
-          : 'Auto-refreshes every 10s while this tab is visible · stops automatically when the match completes.'}
+          : 'Auto-refreshes every 2s, even in the background · stops automatically when the match completes.'}
       </p>
 
       <CricketScoreboard match={data} />
