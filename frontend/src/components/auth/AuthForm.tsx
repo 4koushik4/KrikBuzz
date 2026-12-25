@@ -114,6 +114,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
         <div className="rounded-xl border border-border bg-surface-2/60 p-3.5 text-xs text-muted">
           <p className="font-semibold text-foreground">Just exploring?</p>
           <p className="mt-1">Use the demo fan account to try predictions and chat.</p>
+          <div className="mt-2.5 flex flex-col items-start gap-2.5">
           <button
             type="button"
             onClick={fillDemoFan}
@@ -128,6 +129,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
           >
             Fill demo admin credentials
           </button>
+          </div>
         </div>
       ) : null}
 
