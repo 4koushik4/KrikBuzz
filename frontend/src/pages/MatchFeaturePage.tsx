@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, RefreshCw, Target, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, RefreshCw, TriangleAlert } from 'lucide-react'
 import { CommentaryFeed } from '../components/match/CommentaryFeed'
 import { MatchAskPanel } from '../components/match/MatchAskPanel'
 import { MatchChatPanel } from '../components/match/MatchChatPanel'
@@ -9,14 +9,19 @@ import { MatchLeaderboardPanel } from '../components/match/MatchLeaderboardPanel
 import { MATCH_FEATURES, MatchFeatureTabs, isMatchFeatureSlug, matchFeaturePath } from '../components/match/MatchToolkit'
 import { OverStrip } from '../components/match/OverStrip'
 import { ProviderDeliveries } from '../components/match/ProviderDeliveries'
+import { ProviderPredictionsPanel } from '../components/match/ProviderPredictionsPanel'
 import { ProviderUpdates } from '../components/match/ProviderUpdates'
 import { ProviderStatusPill } from '../components/matches/MatchCard'
 import { Badge } from '../components/ui/Badge'
 import { Button, buttonStyles } from '../components/ui/Button'
+import { useCricketMatchUI } from '../hooks/useCricket'
 import { useTitle } from '../hooks/useTitle'
 import { ApiError, api } from '../lib/api'
+import { phaseFromState } from '../lib/cricket'
+import { providerBackendMatchId } from '../lib/cricket-api'
+import { oversForFormat } from '../lib/live-window'
 import { connectLiveMatch } from '../lib/socket'
-import type { AnyMatchSnapshot, MatchSnapshot } from '../lib/types'
+import type { AnyMatchSnapshot, MatchSnapshot, ProviderState } from '../lib/types'
 import { cn } from '../lib/utils'
 import { useAuthStore } from '../store/auth'
 import { useLiveStore } from '../store/live'
@@ -32,12 +37,12 @@ const DEMO_ASK_SUGGESTIONS = [
 ]
 
 const PROVIDER_ASK_SUGGESTIONS = [
-  'What is the current score?',
-  'Who is the top scorer?',
-  'What happened on the last ball?',
+  'Who is at the crease?',
+  'Current run rate breakdown',
+  'Summary of the last over',
   'What is the target?',
-  'When does the match start?',
   'Who won?',
+  'When does the match start?',
 ]
 
 const POINTS_RULES = [
@@ -76,37 +81,6 @@ function DemoCommentary({ snapshot }: { snapshot: MatchSnapshot }) {
       ) : null}
       <div className="max-h-[620px] overflow-y-auto">
         <CommentaryFeed balls={snapshot.commentary} />
-      </div>
-    </div>
-  )
-}
-
-function PredictionsPlaceholder({ matchName }: { matchName: string }) {
-  return (
-    <div className="p-4 sm:p-5">
-      <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border bg-surface-2/30 p-6 sm:p-8">
-        <span className="flex size-11 items-center justify-center rounded-2xl bg-primary/12 text-primary" aria-hidden="true">
-          <Target className="size-5" />
-        </span>
-        <p className="eyebrow text-accent">Placeholder · demo match only</p>
-        <h3 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight">
-          Predictions are not available for this match
-        </h3>
-        <p className="max-w-2xl text-sm leading-relaxed text-muted text-pretty">
-          {matchName} is a live-feed match and is not part of the prediction game. Over predictions are settled
-          against verified Krikbuzz deliveries in the demo match, so this slot stays empty for this match.
-        </p>
-        <p className="max-w-2xl text-sm leading-relaxed text-muted text-pretty">
-          The demo match keeps its own separate predictions and leaderboard — playing there never affects this match.
-        </p>
-        <div className="flex flex-wrap gap-2 pt-1">
-          <Link to="/matches/demo/predictions" className={buttonStyles('primary', 'sm')}>
-            Play the demo match
-          </Link>
-          <Link to="/matches/demo" className={buttonStyles('outline', 'sm')}>
-            Open demo match
-          </Link>
-        </div>
       </div>
     </div>
   )
@@ -152,17 +126,11 @@ function MatchPointsPanel({ kind, matchId }: { kind: 'demo' | 'provider'; matchI
         <p className="mt-2 text-sm leading-relaxed text-muted text-pretty">
           {kind === 'demo'
             ? 'Every over in this demo match is settled automatically. Your points here belong to this match alone.'
-            : 'Over predictions are not enabled for live-feed matches yet. This match keeps an empty leaderboard, and its points page stays a placeholder.'}
+            : 'Predict over totals straight from the live match feed. Points and standings on this page belong to this match alone.'}
         </p>
-        {kind === 'demo' ? (
-          <Link to={matchFeaturePath(matchId, 'predictions')} className={buttonStyles('primary', 'sm', 'mt-4')}>
-            Open this match&apos;s predictions
-          </Link>
-        ) : (
-          <Link to="/matches/demo/predictions" className={buttonStyles('outline', 'sm', 'mt-4')}>
-            Open demo predictions
-          </Link>
-        )}
+        <Link to={matchFeaturePath(matchId, 'predictions')} className={buttonStyles('primary', 'sm', 'mt-4')}>
+          Open this match&apos;s predictions
+        </Link>
       </aside>
     </div>
   )
@@ -181,6 +149,13 @@ function LoadingState() {
   )
 }
 
+interface ProviderHeaderView {
+  name: string
+  state: ProviderState
+  matchType: string | null
+  totalOvers: number
+}
+
 export function MatchFeaturePage() {
   const { matchId, feature: featureParam } = useParams<{ matchId: string; feature: string }>()
   const token = useAuthStore((state) => state.token)
@@ -190,50 +165,85 @@ export function MatchFeaturePage() {
     ? MATCH_FEATURES.find((item) => item.slug === featureParam)
     : undefined
   const isDemoMatch = matchId === 'demo'
+  const backendMatchId = matchId ? (isDemoMatch ? matchId : providerBackendMatchId(matchId)) : undefined
+  const liveSourceId = matchId && !isDemoMatch ? matchId.replace(/^cb-/, '') : undefined
+
+  // Provider live matches: the same 2s live-feed context that powers the match centre.
+  const {
+    data: liveContext,
+    isError: liveError,
+    error: liveErrorObject,
+  } = useCricketMatchUI(liveSourceId)
 
   // The demo match runs in the browser, so its toolkit pages never wait on the backend.
+  // Provider commentary still loads verified deliveries/updates from the backend record.
+  const needsRemoteProviderDetail = Boolean(matchId && feature && !isDemoMatch && feature.slug === 'commentary')
   const {
     data: remoteDetail,
     isLoading: remoteLoading,
-    isError,
-    error,
+    isError: remoteError,
+    error: remoteErrorObject,
     refetch,
   } = useQuery<AnyMatchSnapshot>({
     queryKey: ['match-detail', matchId],
-    enabled: Boolean(matchId && feature && !isDemoMatch),
-    queryFn: ({ signal }) => api.match(matchId as string, signal),
+    enabled: needsRemoteProviderDetail,
+    queryFn: ({ signal }) => api.match(backendMatchId as string, signal),
     refetchInterval: (query) => (query.state.data?.kind === 'provider' ? 20_000 : 4_000),
   })
-  const detail: AnyMatchSnapshot | undefined = isDemoMatch ? (liveSnapshot ?? undefined) : remoteDetail
-  const isLoading = isDemoMatch ? !liveSnapshot : remoteLoading
 
-  useTitle(feature && detail ? `${feature.title} · ${detail.match.name}` : 'Match options')
+  const providerDetail = remoteDetail?.kind === 'provider' ? remoteDetail : null
+  const providerHeader: ProviderHeaderView | null = isDemoMatch
+    ? null
+    : liveContext
+      ? {
+          name: `${liveContext.teams.team1.name} vs ${liveContext.teams.team2.name}`,
+          state: phaseFromState(liveContext.state),
+          matchType: liveContext.format || null,
+          totalOvers: oversForFormat(liveContext.format),
+        }
+      : providerDetail
+        ? {
+            name: providerDetail.match.name,
+            state: providerDetail.match.status,
+            matchType: providerDetail.match.matchType,
+            totalOvers: providerDetail.match.totalOvers,
+          }
+        : null
 
-  // Live provider matches push snapshot changes to signed-in viewers on this page too.
+  const headingName = isDemoMatch ? liveSnapshot?.match.name : providerHeader?.name
+  useTitle(feature && headingName ? `${feature.title} · ${headingName}` : 'Match options')
+
+  // Live provider matches push verified delivery updates to signed-in viewers on this page too.
   useEffect(() => {
-    if (!matchId || !token || detail?.kind !== 'provider') return
+    if (!matchId || !token || isDemoMatch || !needsRemoteProviderDetail || !backendMatchId) return
     const connection = connectLiveMatch({
-      matchId,
+      matchId: backendMatchId,
       since: 0,
       getToken: () => useAuthStore.getState().token,
       onEvent: (event) => {
         const relevant =
           event.type === 'ball' ||
           event.type === 'commentary' ||
-          (event.type === 'snapshot_updated' && event.matchId === matchId)
+          (event.type === 'snapshot_updated' && event.matchId === backendMatchId)
         if (!relevant) return
         void queryClient.invalidateQueries({ queryKey: ['match-detail', matchId] })
-        void queryClient.invalidateQueries({ queryKey: ['match-balls', matchId] })
+        void queryClient.invalidateQueries({ queryKey: ['match-balls', backendMatchId] })
       },
       onStatus: () => undefined,
     })
     return () => connection.close()
-  }, [matchId, token, detail?.kind, queryClient])
+  }, [matchId, token, isDemoMatch, needsRemoteProviderDetail, backendMatchId, queryClient])
 
   if (!matchId) return null
   if (!feature) return <Navigate to={`/matches/${encodeURIComponent(matchId)}`} replace />
 
   const backToMatch = `/matches/${encodeURIComponent(matchId)}`
+
+  const isLoading = isDemoMatch
+    ? !liveSnapshot
+    : feature.slug === 'commentary'
+      ? !providerHeader && remoteLoading
+      : !liveContext && !liveError
 
   if (isLoading) {
     return (
@@ -244,8 +254,28 @@ export function MatchFeaturePage() {
     )
   }
 
-  if (isError || !detail) {
-    const notFound = error instanceof ApiError && error.status === 404
+  // Provider match centre errors: commentary needs the backend record; fan panels need the live feed.
+  const providerError =
+    !isDemoMatch &&
+    (feature.slug === 'commentary'
+      ? !providerDetail
+        ? { error: remoteErrorObject, retry: () => void refetch() }
+        : null
+      : !liveContext
+        ? { error: liveErrorObject, retry: undefined }
+        : null)
+
+  if (isDemoMatch && !liveSnapshot) {
+    return (
+      <div className="space-y-5">
+        <BackLink to={backToMatch} label="Back to match centre" />
+        <LoadingState />
+      </div>
+    )
+  }
+
+  if (providerError) {
+    const notFound = providerError.error instanceof ApiError && providerError.error.status === 404
     return (
       <div className="space-y-5">
         <BackLink to="/matches" label="All matches" />
@@ -254,18 +284,18 @@ export function MatchFeaturePage() {
             <TriangleAlert className="size-5" />
           </span>
           <h1 className="font-display text-3xl font-extrabold uppercase tracking-tight">
-            {notFound ? 'Match not found' : 'We couldn\u2019t load this match'}
+            {notFound ? 'Match not found' : 'We couldn’t load this match'}
           </h1>
           <p className="max-w-xl text-sm text-muted">
             {notFound
               ? 'This match is no longer listed on the public feed, so its options are unavailable.'
-              : error instanceof Error
-                ? error.message
+              : providerError.error instanceof Error
+                ? providerError.error.message
                 : 'Please try again in a moment.'}
           </p>
           <div className="flex flex-wrap gap-2">
-            {!notFound ? (
-              <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            {!notFound && providerError.retry ? (
+              <Button variant="outline" size="sm" onClick={providerError.retry}>
                 <RefreshCw className="size-4" aria-hidden="true" />
                 Try again
               </Button>
@@ -279,11 +309,11 @@ export function MatchFeaturePage() {
     )
   }
 
-  const isDemo = detail.kind === 'demo'
-  const match = detail.match
+  const isDemo = isDemoMatch
+  const demoLive = isDemo ? liveSnapshot : null
   const Icon = feature.icon
-  const providerMatch = detail.kind === 'provider' ? detail : null
-  const demoLive = liveSnapshot ?? (detail.kind === 'demo' ? detail : null)
+  const matchName = isDemo ? (demoLive as MatchSnapshot).match.name : (providerHeader as ProviderHeaderView).name
+  const matchTotalOvers = isDemo ? (demoLive as MatchSnapshot).match.totalOvers : (providerHeader as ProviderHeaderView).totalOvers
 
   return (
     <div className="space-y-5">
@@ -293,7 +323,7 @@ export function MatchFeaturePage() {
         <div className="min-w-0">
           <p className="eyebrow text-primary">Match toolkit · {isDemo ? 'Demo match' : 'Live match'}</p>
           <h1 className="mt-1 font-display text-4xl font-extrabold uppercase leading-[0.95] tracking-tight text-balance sm:text-5xl">
-            {match.name}
+            {matchName}
           </h1>
           <p className="mt-2 text-xs text-muted">These options belong to this match only.</p>
         </div>
@@ -307,12 +337,12 @@ export function MatchFeaturePage() {
               Demo live
             </Badge>
           ) : (
-            <ProviderStatusPill state={detail.match.status} />
+            <ProviderStatusPill state={providerHeader?.state ?? 'live'} />
           )}
-          {providerMatch?.match.matchType ? <Badge tone="outline">{providerMatch.match.matchType}</Badge> : null}
-          {isDemo ? <Badge tone="outline">T{match.totalOvers} simulator</Badge> : null}
+          {!isDemo && providerHeader?.matchType ? <Badge tone="outline">{providerHeader.matchType}</Badge> : null}
+          {isDemo ? <Badge tone="outline">T{matchTotalOvers} simulator</Badge> : null}
           <span className="max-w-full truncate rounded-full border border-border px-2.5 py-0.5 font-mono text-[11px] text-muted">
-            ID {match.id}
+            ID {matchId}
           </span>
         </div>
       </header>
@@ -341,20 +371,21 @@ export function MatchFeaturePage() {
               <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted text-pretty">{feature.copy}</p>
             </div>
           </div>
-          {providerMatch && feature.demoOnly ? <Badge tone="accent">Demo match only</Badge> : null}
         </header>
 
-        {feature.slug === 'commentary' && detail.kind === 'demo' && demoLive ? (
-          <DemoCommentary snapshot={demoLive} />
-        ) : null}
-        {feature.slug === 'commentary' && detail.kind === 'provider' ? (
+        {feature.slug === 'commentary' && isDemo && demoLive ? <DemoCommentary snapshot={demoLive} /> : null}
+        {feature.slug === 'commentary' && !isDemo && providerDetail ? (
           <div>
-            <ProviderDeliveries matchId={matchId} deliveryCount={detail.deliveryCount} compact />
-            <ProviderUpdates updates={detail.updates} statusText={detail.match.statusText} />
+            <ProviderDeliveries
+              matchId={backendMatchId as string}
+              deliveryCount={providerDetail.deliveryCount}
+              compact
+            />
+            <ProviderUpdates updates={providerDetail.updates} statusText={providerDetail.match.statusText} />
           </div>
         ) : null}
 
-        {feature.slug === 'predictions' && detail.kind === 'demo' ? (
+        {feature.slug === 'predictions' && isDemo ? (
           <div className="p-4 sm:p-5">
             <PredictionsBoard
               showHeader={false}
@@ -364,11 +395,17 @@ export function MatchFeaturePage() {
             />
           </div>
         ) : null}
-        {feature.slug === 'predictions' && detail.kind === 'provider' ? (
-          <PredictionsPlaceholder matchName={detail.match.name} />
+        {feature.slug === 'predictions' && !isDemo ? (
+          <ProviderPredictionsPanel
+            matchId={matchId}
+            live={liveContext ?? null}
+            loginNext={matchFeaturePath(matchId, 'predictions')}
+          />
         ) : null}
 
-        {feature.slug === 'leaderboard' ? <MatchLeaderboardPanel matchId={matchId} kind={detail.kind} /> : null}
+        {feature.slug === 'leaderboard' ? (
+          <MatchLeaderboardPanel matchId={matchId} kind={isDemo ? 'demo' : 'provider'} />
+        ) : null}
 
         {feature.slug === 'chat' ? (
           <MatchChatPanel matchId={matchId} loginNext={matchFeaturePath(matchId, 'chat')} />
@@ -380,13 +417,15 @@ export function MatchFeaturePage() {
             suggestions={isDemo ? DEMO_ASK_SUGGESTIONS : PROVIDER_ASK_SUGGESTIONS}
             intro={
               isDemo
-                ? 'Answers come only from this demo match\u2019s live scorecard and stored deliveries.'
-                : 'Answers come only from this match\u2019s stored scorecard, score snapshot and verified deliveries. When a detail is not stored, the assistant says so instead of guessing.'
+                ? 'Answers come only from this demo match’s live scorecard and stored deliveries.'
+                : 'Answers use this live match’s score, batters, bowler and recent overs, scoped strictly to this match.'
             }
+            scopeKey={isDemo ? undefined : `match:${backendMatchId}`}
+            liveContext={isDemo ? undefined : liveContext}
           />
         ) : null}
 
-        {feature.slug === 'points' ? <MatchPointsPanel kind={detail.kind} matchId={matchId} /> : null}
+        {feature.slug === 'points' ? <MatchPointsPanel kind={isDemo ? 'demo' : 'provider'} matchId={matchId} /> : null}
       </section>
     </div>
   )

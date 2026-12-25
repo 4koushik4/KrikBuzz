@@ -4,6 +4,7 @@ import { moderateMessage } from '../ai/moderation'
 import { publishEvent } from '../realtime/bus'
 import { AppError, notFound } from '../utils/errors'
 import { serializeChatMessage, type SerializedChatMessage } from '../utils/serializers'
+import { resolveProviderMatch } from './provider/live'
 
 /**
  * Post a fan chat message.
@@ -13,15 +14,18 @@ import { serializeChatMessage, type SerializedChatMessage } from '../utils/seria
  *     inserted inside one transaction under a per-user advisory lock so bursts
  *     cannot slip past the limit.
  *  3. Persist, then broadcast to every connected fan via the realtime bus.
+ *
+ * Every room is keyed by the resolved match id, so two matches can never share
+ * chat history even when a caller passes the bare Cricbuzz id.
  */
-async function assertPublicMatch(matchId: string): Promise<void> {
-  const match = await prisma.match.findUnique({ where: { id: matchId }, select: { id: true, kind: true, visible: true } })
-  // Hidden provider matches are invisible to the public API, chat included.
-  if (!match || (match.kind === 'provider' && !match.visible)) throw notFound('Match not found')
+async function resolveChatMatchId(matchIdInput: string): Promise<string> {
+  const { row } = await resolveProviderMatch(matchIdInput)
+  if (row.kind === 'provider' && !row.visible) throw notFound('Match not found')
+  return row.id
 }
 
-export async function postChatMessage(userId: string, matchId: string, text: string): Promise<SerializedChatMessage> {
-  await assertPublicMatch(matchId)
+export async function postChatMessage(userId: string, matchIdInput: string, text: string): Promise<SerializedChatMessage> {
+  const matchId = await resolveChatMatchId(matchIdInput)
 
   const moderation = await moderateMessage(text)
   if (!moderation.allowed) {
@@ -58,8 +62,8 @@ export async function postChatMessage(userId: string, matchId: string, text: str
   return message
 }
 
-export async function getChatHistory(matchId: string, limit = 60): Promise<SerializedChatMessage[]> {
-  await assertPublicMatch(matchId)
+export async function getChatHistory(matchIdInput: string, limit = 60): Promise<SerializedChatMessage[]> {
+  const matchId = await resolveChatMatchId(matchIdInput)
   const rows = await prisma.chatMessage.findMany({
     where: { matchId },
     orderBy: { createdAt: 'desc' },

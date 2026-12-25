@@ -3,28 +3,62 @@ import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessagesSquare, Send, TriangleAlert } from 'lucide-react'
 import { ApiError, api } from '../../lib/api'
+import { providerBackendMatchId } from '../../lib/cricket-api'
+import { connectLiveMatch } from '../../lib/socket'
+import type { ChatMessage } from '../../lib/types'
 import { avatarTone, cn, initials, relativeTime } from '../../lib/utils'
-import { useAuth } from '../../store/auth'
+import { useAuth, useAuthStore } from '../../store/auth'
 import { Button, buttonStyles } from '../ui/Button'
 import { Textarea } from '../ui/Input'
 
 const MAX_LENGTH = 280
 
-/** Fan chat scoped to one match (provider match centre tab). Polls the room while visible. */
+/**
+ * Fan chat scoped to one match. Every room is keyed by the backend match id so
+ * switching matches never shows another match's messages. Provider live matches
+ * also subscribe to their own WebSocket room for real-time fan messages.
+ */
 export function MatchChatPanel({ matchId, loginNext }: { matchId: string; loginNext?: string }) {
-  const { user, isAuthenticated } = useAuth()
+  const { user, isAuthenticated, token } = useAuth()
   const queryClient = useQueryClient()
+  const isProviderMatch = matchId !== 'demo'
+  const backendId = isProviderMatch ? providerBackendMatchId(matchId) : matchId
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
   const { data } = useQuery({
-    queryKey: ['chat', matchId],
-    queryFn: () => api.chatHistory(matchId),
+    queryKey: ['chat', backendId],
+    queryFn: () => api.chatHistory(backendId),
     refetchInterval: 4000,
   })
   const chats = data?.messages ?? []
+
+  useEffect(() => {
+    setText('')
+    setError(null)
+  }, [backendId])
+
+  // Real-time fan messages for this match's own room (provider live matches only).
+  useEffect(() => {
+    if (!isProviderMatch || !token) return
+    const connection = connectLiveMatch({
+      matchId: backendId,
+      since: 0,
+      getToken: () => useAuthStore.getState().token,
+      onEvent: (event) => {
+        if (event.type !== 'chat') return
+        queryClient.setQueryData<{ messages: ChatMessage[] }>(['chat', backendId], (previous) => {
+          const messages = previous?.messages ?? []
+          if (messages.some((message) => message.id === event.message.id)) return previous ?? { messages }
+          return { messages: [...messages, event.message].slice(-120) }
+        })
+      },
+      onStatus: () => undefined,
+    })
+    return () => connection.close()
+  }, [isProviderMatch, backendId, token, queryClient])
 
   useEffect(() => {
     const element = listRef.current
@@ -37,9 +71,9 @@ export function MatchChatPanel({ matchId, loginNext }: { matchId: string; loginN
     setSending(true)
     setError(null)
     try {
-      await api.sendChat(matchId, value)
+      await api.sendChat(backendId, value)
       setText('')
-      await queryClient.invalidateQueries({ queryKey: ['chat', matchId] })
+      await queryClient.invalidateQueries({ queryKey: ['chat', backendId] })
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : 'Your message could not be sent. Please try again.')
     } finally {
@@ -76,8 +110,16 @@ export function MatchChatPanel({ matchId, loginNext }: { matchId: string; loginN
             <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/12 text-primary" aria-hidden="true">
               <MessagesSquare className="size-6" />
             </span>
-            <p className="font-semibold">No messages yet</p>
-            <p className="max-w-xs text-sm text-muted">Start the conversation about this match.</p>
+            {isProviderMatch ? (
+              <p className="max-w-xs text-sm font-semibold text-muted">
+                {'No messages yet for this match — start the conversation!'}
+              </p>
+            ) : (
+              <>
+                <p className="font-semibold">No messages yet</p>
+                <p className="max-w-xs text-sm text-muted">Start the conversation about this match.</p>
+              </>
+            )}
           </div>
         ) : (
           <ol className="space-y-3.5">

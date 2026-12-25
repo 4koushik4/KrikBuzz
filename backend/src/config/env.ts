@@ -37,6 +37,8 @@ const envSchema = z.object({
   CRICBUZZ_SYNC_INTERVAL_MS: z.coerce.number().int().min(2000).default(30_000),
   CRICBUZZ_IDLE_SYNC_INTERVAL_MS: z.coerce.number().int().min(5000).default(900_000),
   CRICBUZZ_TIMEOUT_MS: z.coerce.number().int().min(500).default(15_000),
+  // Public Cricbuzz live feed used for live match centre context (fan features on real matches).
+  LIVE_MATCH_API_URL: z.string().url().default('https://cricbuzzscrapper.onrender.com'),
   AI_ENABLED: boolFromEnv(true),
   AI_MODEL: z.string().default('google/gemini-2.5-flash-lite'),
   AI_TIMEOUT_MS: z.coerce.number().int().min(500).default(6000),

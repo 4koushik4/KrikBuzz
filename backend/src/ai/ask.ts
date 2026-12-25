@@ -2,6 +2,12 @@ import { AiUnavailableError, aiGenerateText } from './provider'
 import { answerProviderQuestion } from './providerAsk'
 import { ASK_SYSTEM } from './prompts'
 import { prisma } from '../config/prisma'
+import {
+  fetchLiveMatchContext,
+  liveContextMatches,
+  normalizeLiveMatchContext,
+  resolveProviderMatch,
+} from '../services/provider/live'
 import { answerMatchesFacts, getMatchFacts, type BatterFact, type BowlerFact, type MatchFacts } from '../services/stats.service'
 import { notFound } from '../utils/errors'
 import { logger } from '../utils/logger'
@@ -250,15 +256,37 @@ function fallbackAnswer(facts: MatchFacts): string {
   return `${thisFallbackSummary(facts)} I can only answer from the live scorecard right now - try asking about the score, top scorer, the last over, wickets or extras.`
 }
 
-export async function answerMatchQuestion(question: string, matchId = 'demo'): Promise<AskResponse> {
+export async function answerMatchQuestion(
+  question: string,
+  matchId = 'demo',
+  liveContextRaw?: unknown,
+): Promise<AskResponse> {
   const trimmed = question.trim()
+  const normalizedLive = normalizeLiveMatchContext(liveContextRaw) ?? null
   const matchRow = await prisma.match.findUnique({ where: { id: matchId } })
-  if (!matchRow || (matchRow.kind === 'provider' && !matchRow.visible)) throw notFound('Match not found')
-  // Provider matches only carry score snapshots, so they get their own grounded answer path.
-  if (matchRow.kind === 'provider') {
-    return (await answerProviderQuestion(trimmed, matchRow)) as unknown as AskResponse
+
+  // Real live matches (provider rows) get the live match JSON as grounded context.
+  if (matchRow?.kind === 'provider') {
+    if (!matchRow.visible) throw notFound('Match not found')
+    let live =
+      normalizedLive && liveContextMatches(normalizedLive, matchRow.sourceMatchId ?? matchId) ? normalizedLive : null
+    if (!live) live = await fetchLiveMatchContext(matchRow.sourceMatchId ?? matchId).catch(() => null)
+    return (await answerProviderQuestion(trimmed, matchRow, live ?? undefined)) as unknown as AskResponse
   }
-  const facts = await getMatchFacts(matchId)
+
+  // A live match that has not been synced to Postgres yet is resolved (and its row
+  // provisioned) from the live feed; everything stays scoped to this match id.
+  if (!matchRow && matchId !== 'demo') {
+    const { row, context } = await resolveProviderMatch(matchId, { context: normalizedLive })
+    if (row.kind === 'provider') {
+      let live = context
+      if (!live) live = await fetchLiveMatchContext(row.sourceMatchId ?? matchId).catch(() => null)
+      return (await answerProviderQuestion(trimmed, row, live ?? undefined)) as unknown as AskResponse
+    }
+  }
+
+  if (!matchRow) throw notFound('Match not found')
+  const facts = await getMatchFacts(matchRow.id)
 
   const unknown = findUnknownEntity(trimmed, facts)
   if (unknown) {

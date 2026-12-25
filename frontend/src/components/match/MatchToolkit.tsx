@@ -34,7 +34,6 @@ export const MATCH_FEATURES: readonly MatchFeature[] = [
       'Think you can predict what happens next? Challenge your cricket instincts by predicting the total runs scored in the upcoming over. Choose between 0\u20135, 6\u201310, or 11+ runs and compete to make the most accurate prediction. Earn points for correct calls, improve your prediction record, and turn every over into an exciting new challenge.',
     icon: Target,
     cta: 'Open predictions',
-    demoOnly: true,
   },
   {
     slug: 'leaderboard',
@@ -145,7 +144,7 @@ export function MatchToolkit({
   )
 }
 
-export function MatchFeatureTabs({ matchId, active }: { matchId: string; active: MatchFeatureSlug }) {
+export function MatchFeatureTabs({ matchId, active }: { matchId: string; active?: MatchFeatureSlug }) {
   return (
     <nav
       aria-label="Match options"

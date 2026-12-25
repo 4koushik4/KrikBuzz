@@ -435,6 +435,13 @@ function normalizeMatchUI(raw: Record<string, unknown>, fallbackId: string): Cri
   }
 }
 
+/** Internal backend id for a live Cricbuzz match (`cb-<source_id>`). Demo stays `demo`. */
+export function providerBackendMatchId(matchId: string): string {
+  const trimmed = String(matchId ?? '').trim()
+  if (!trimmed || trimmed === 'demo' || trimmed.startsWith('cb-')) return trimmed
+  return `cb-${trimmed}`
+}
+
 /** All live, recent and upcoming matches with category counts. Works around Render cold starts with a 60s request timeout. */
 export async function fetchAllMatches(signal?: AbortSignal): Promise<CricketAllMatchesResponse> {
   const raw = await requestJson('/api/matches/all', signal)

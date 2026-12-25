@@ -38,7 +38,7 @@ describe('MatchToolkit', () => {
     expect(screen.queryByText('Demo only')).not.toBeInTheDocument()
   })
 
-  it('keeps live match options on that match id and marks predictions demo-only', () => {
+  it('keeps live match options on that match id with predictions enabled for live matches', () => {
     renderToolkit('provider')
     expect(screen.getByRole('link', { name: 'Fan leaderboard for this match' })).toHaveAttribute(
       'href',
@@ -52,6 +52,10 @@ describe('MatchToolkit', () => {
       'href',
       '/matches/cd-live-42/predictions',
     )
-    expect(screen.getByText('Demo only')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ask Krikbuzz AI for this match' })).toHaveAttribute(
+      'href',
+      '/matches/cd-live-42/ask',
+    )
+    expect(screen.queryByText('Demo only')).not.toBeInTheDocument()
   })
 })

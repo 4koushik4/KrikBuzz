@@ -197,6 +197,8 @@ model Prediction {
   bucket    String
   points    Int              @default(0)
   status    PredictionStatus @default(pending)
+  // Runs scored in the settled over (stored for provider live matches too).
+  actualRuns Int?
   createdAt DateTime         @default(now())
   scoredAt  DateTime?
 

@@ -2,21 +2,24 @@ import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Trophy } from 'lucide-react'
 import { api } from '../../lib/api'
+import { providerBackendMatchId } from '../../lib/cricket-api'
 import { avatarTone, cn, initials } from '../../lib/utils'
 import { useAuth } from '../../store/auth'
 import { Badge } from '../ui/Badge'
 import { Button, buttonStyles } from '../ui/Button'
 import { matchFeaturePath } from './MatchToolkit'
 
-/** Standings for one match only. Provider matches keep their own (often empty) board. */
+/** Standings for one match only - scoped strictly to that match id. */
 export function MatchLeaderboardPanel({ matchId, kind }: { matchId: string; kind: 'demo' | 'provider' }) {
   const { user } = useAuth()
+  const backendId = kind === 'provider' ? providerBackendMatchId(matchId) : matchId
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['leaderboard', matchId],
-    queryFn: () => api.leaderboard(matchId),
-    refetchInterval: 15_000,
+    queryKey: ['leaderboard', backendId],
+    queryFn: () => api.leaderboard(backendId),
+    refetchInterval: kind === 'provider' ? 5_000 : 15_000,
   })
   const entries = data?.entries ?? []
+  const mine = user ? entries.find((entry) => entry.userId === user.id) : undefined
 
   if (isLoading) {
     return (
@@ -51,23 +54,26 @@ export function MatchLeaderboardPanel({ matchId, kind }: { matchId: string; kind
         <p className="max-w-md text-sm leading-relaxed text-muted text-pretty">
           {kind === 'demo'
             ? 'Nobody has locked in a prediction on this demo match yet. Call the next over and you could be first on its board.'
-            : 'This match has no over-prediction game, so its leaderboard stays empty. The demo match runs its own separate predictions and standings.'}
+            : 'No one has called an over on this match yet. Lock a prediction and your points will show up on this match’s own leaderboard.'}
         </p>
-        {kind === 'demo' ? (
-          <Link to={matchFeaturePath(matchId, 'predictions')} className={buttonStyles('primary', 'sm')}>
-            Predict on this match
-          </Link>
-        ) : (
-          <Link to="/matches/demo/predictions" className={buttonStyles('outline', 'sm')}>
-            Open demo predictions
-          </Link>
-        )}
+        <Link to={matchFeaturePath(matchId, 'predictions')} className={buttonStyles('primary', 'sm')}>
+          Predict on this match
+        </Link>
       </div>
     )
   }
 
   return (
     <div className="overflow-x-auto">
+      {kind === 'provider' && mine ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-primary/5 px-4 py-2.5 text-xs sm:px-5">
+          <span className="font-semibold text-primary">Your rank in this match: #{mine.rank}</span>
+          <span className="text-muted">
+            Score <strong className="text-foreground tabular-nums">{mine.points} pts</strong> · {mine.predictionCount}{' '}
+            pick{mine.predictionCount === 1 ? '' : 's'} · {mine.correctPredictions} exact
+          </span>
+        </div>
+      ) : null}
       <table className="w-full min-w-[460px] text-sm">
         <thead>
           <tr className="border-b border-border/70 text-left text-[11px] uppercase tracking-wider text-muted">

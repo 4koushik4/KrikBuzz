@@ -102,8 +102,11 @@ export const api = {
   sendChat: (matchId: string, text: string) =>
     request<{ message: ChatMessage }>(`/api/matches/${matchId}/chat`, { method: 'POST', body: { text } }),
 
-  ask: (matchId: string, question: string) =>
-    request<AskResponse>(`/api/matches/${encodeURIComponent(matchId)}/ask`, { method: 'POST', body: { question } }),
+  ask: (matchId: string, question: string, liveContext?: unknown) =>
+    request<AskResponse>(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
+      method: 'POST',
+      body: liveContext ? { question, live_context: liveContext } : { question },
+    }),
 
   admin: {
     overview: () => request<AdminOverview>('/api/admin/overview'),

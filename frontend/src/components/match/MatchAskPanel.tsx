@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Bot, Database, Send, Sparkles, UserRound } from 'lucide-react'
 import { ApiError, api } from '../../lib/api'
+import type { CricketMatchUI } from '../../lib/cricket-api'
+import { compactLiveContext } from '../../lib/live-window'
 import type { AskResponse } from '../../lib/types'
 import { cn } from '../../lib/utils'
+import { useAskHistoryStore, type AskMessage } from '../../store/ask'
 import { Button } from '../ui/Button'
 import { Input } from '../ui/Input'
 
-interface AskMessage {
-  id: string
-  role: 'user' | 'assistant'
-  text: string
-  source?: AskResponse['source']
-}
+const EMPTY_MESSAGES: AskMessage[] = []
 
 function makeId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
@@ -27,37 +25,58 @@ interface MatchAskPanelProps {
   matchId: string
   suggestions: string[]
   intro?: string
+  /** When set, conversation history is isolated per match scope (provider live matches). */
+  scopeKey?: string
+  /** Live match JSON for provider matches; sent to the backend ask endpoint as context. */
+  liveContext?: CricketMatchUI | null
 }
 
 /** Compact Ask-the-Match chat for any match id (used inside the provider match centre). */
-export function MatchAskPanel({ matchId, suggestions: initialSuggestions, intro }: MatchAskPanelProps) {
-  const [messages, setMessages] = useState<AskMessage[]>([])
+export function MatchAskPanel({
+  matchId,
+  suggestions: initialSuggestions,
+  intro,
+  scopeKey,
+  liveContext,
+}: MatchAskPanelProps) {
+  const storedMessages = useAskHistoryStore((state) => (scopeKey ? (state.histories[scopeKey] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES))
+  const [localMessages, setLocalMessages] = useState<AskMessage[]>([])
+  const messages = scopeKey ? storedMessages : localMessages
   const [input, setInput] = useState('')
   const [asking, setAsking] = useState(false)
   const [suggestions, setSuggestions] = useState(initialSuggestions)
   const endRef = useRef<HTMLDivElement>(null)
 
+  const pushMessage = (message: AskMessage) => {
+    if (scopeKey) useAskHistoryStore.getState().append(scopeKey, message)
+    else setLocalMessages((current) => [...current, message])
+  }
+
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    setSuggestions(initialSuggestions)
+    setInput('')
+    setAsking(false)
+  }, [matchId, scopeKey, initialSuggestions])
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
   }, [messages.length, asking])
 
   async function ask(raw: string) {
     const question = raw.trim()
     if (!question || asking) return
-    setMessages((current) => [...current, { id: makeId(), role: 'user', text: question }])
+    pushMessage({ id: makeId(), role: 'user', text: question })
     setInput('')
     setAsking(true)
     try {
-      const response = await api.ask(matchId, question)
-      setMessages((current) => [
-        ...current,
-        { id: makeId(), role: 'assistant', text: response.answer, source: response.source },
-      ])
+      const context = liveContext ? compactLiveContext(liveContext, matchId) : undefined
+      const response = await api.ask(matchId, question, context)
+      pushMessage({ id: makeId(), role: 'assistant', text: response.answer, source: response.source })
       if (Array.isArray(response.suggestions) && response.suggestions.length > 0) setSuggestions(response.suggestions)
     } catch (error) {
       const text =
         error instanceof ApiError ? error.message : 'The match assistant could not answer right now. Please try again.'
-      setMessages((current) => [...current, { id: makeId(), role: 'assistant', text, source: 'fallback' }])
+      pushMessage({ id: makeId(), role: 'assistant', text, source: 'fallback' })
     } finally {
       setAsking(false)
     }

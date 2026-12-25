@@ -6,7 +6,7 @@ import { CricketInningsPanel } from '../components/cricket/CricketInningsPanel'
 import { CricketMomentumChart } from '../components/cricket/CricketMomentumChart'
 import { CricketScoreboard } from '../components/cricket/CricketScoreboard'
 import { WakingUpNotice } from '../components/cricket/CricketStates'
-import { MatchToolkit } from '../components/match/MatchToolkit'
+import { MatchFeatureTabs, MatchToolkit } from '../components/match/MatchToolkit'
 import { ProviderStatusPill } from '../components/matches/MatchCard'
 import { Badge } from '../components/ui/Badge'
 import { Button, buttonStyles } from '../components/ui/Button'
@@ -162,6 +162,11 @@ export function ProviderMatchPage() {
           ? 'Final - live polling has stopped for this match.'
           : 'Auto-refreshes every 2s, even in the background · stops automatically when the match completes.'}
       </p>
+
+      <section className="space-y-2" aria-label="Fan zone for this match">
+        <p className="eyebrow text-primary">Fan zone · scoped to this match</p>
+        <MatchFeatureTabs matchId={matchId} />
+      </section>
 
       <CricketScoreboard match={data} />
 
