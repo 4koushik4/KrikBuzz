@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   cricketStateFromItem,
   formatDecimal,
+  formatMatchStart,
   isTerminalMatchState,
   parseMatchTitle,
   phaseFromState,
@@ -132,6 +133,27 @@ describe('sanitizeCommentaryHtml', () => {
 
   it('returns an empty string for empty commentary', () => {
     expect(sanitizeCommentaryHtml('')).toBe('')
+  })
+})
+
+describe('formatMatchStart', () => {
+  it('formats epoch milliseconds as a local en-IN date and time', () => {
+    const timestamp = Date.UTC(2026, 11, 26, 14, 30)
+    expect(formatMatchStart(timestamp)).toBe(
+      new Date(timestamp).toLocaleString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      }),
+    )
+  })
+
+  it('returns null when the timestamp is missing or invalid', () => {
+    expect(formatMatchStart(null)).toBeNull()
+    expect(formatMatchStart(undefined)).toBeNull()
+    expect(formatMatchStart(Number.NaN)).toBeNull()
   })
 })
 

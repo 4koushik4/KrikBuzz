@@ -1,12 +1,12 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, CalendarClock } from 'lucide-react'
-import type { CricketCardModel } from '../../lib/cricket'
+import { formatMatchStart, type CricketCardModel } from '../../lib/cricket'
 import { Badge } from '../ui/Badge'
 import { ProviderStatusPill, TeamRow } from './MatchCard'
 
 const STATE_LABELS: Record<CricketCardModel['state'], string> = {
   live: 'Live feed',
-  upcoming: 'Scheduled',
+  upcoming: 'Upcoming fixture',
   completed: 'Recent result',
 }
 
@@ -14,8 +14,8 @@ const STATE_LABELS: Record<CricketCardModel['state'], string> = {
 export function CricketMatchCard({ match, showOutcome = false }: { match: CricketCardModel; showOutcome?: boolean }) {
   const isLive = match.state === 'live'
   const isLiveStatus = isLive && Boolean(match.statusText && match.statusText.toLowerCase() !== 'live')
-  const upcomingLabel =
-    match.statusText && match.statusText.toLowerCase() !== 'preview' ? match.statusText : 'Fixture preview'
+  const startLabel = match.state === 'upcoming' ? (formatMatchStart(match.matchStartTimestamp) ?? 'Time TBA') : null
+  const headerLabel = match.descriptor ?? startLabel ?? STATE_LABELS[match.state]
   const statusLabel =
     match.statusText ?? (isLive ? 'In progress' : match.state === 'upcoming' ? 'Upcoming' : 'Match complete')
   const outcomeLabel = isLive ? 'Live' : 'Completed'
@@ -47,7 +47,7 @@ export function CricketMatchCard({ match, showOutcome = false }: { match: Cricke
           </>
         )}
         <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wider text-muted">
-          {match.descriptor ?? STATE_LABELS[match.state]}
+          {headerLabel}
         </span>
       </header>
 
@@ -79,7 +79,7 @@ export function CricketMatchCard({ match, showOutcome = false }: { match: Cricke
       {match.state === 'upcoming' ? (
         <p className="flex items-center gap-2 text-sm text-muted">
           <CalendarClock className="size-4 shrink-0 text-accent" aria-hidden="true" />
-          <span className="font-semibold text-foreground">{upcomingLabel}</span>
+          <span className="font-semibold text-foreground">{startLabel}</span>
         </p>
       ) : null}
 

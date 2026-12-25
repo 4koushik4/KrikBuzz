@@ -72,6 +72,7 @@ describe('categorizeMatches', () => {
   })
 
   it('handles a feed that repeats the same featured ids in every list', () => {
+    const startTime = 1798241400000
     const result = categorizeMatches(
       feed({
         live: [
@@ -87,7 +88,7 @@ describe('categorizeMatches', () => {
         ],
         upcoming: [
           item('1', 'upcoming', 'IND vs SL - IND won'),
-          item('2', 'upcoming', 'AUS vs NZ - Preview'),
+          { ...item('2', 'upcoming', 'AUS vs NZ - Preview'), match_start_timestamp: startTime },
           item('3', 'upcoming', 'Thailand vs Uzbekistan 3rd T20I'),
         ],
       }),
@@ -95,6 +96,8 @@ describe('categorizeMatches', () => {
 
     expect(result.live.map((match) => match.id)).toEqual(['3'])
     expect(result.upcoming.map((match) => match.id)).toEqual(['2'])
+    // The upcoming listing's start timestamp survives the live-first dedupe.
+    expect(result.upcoming[0]?.matchStartTimestamp).toBe(startTime)
     expect(result.completed.map((match) => match.id)).toEqual(['1', '4'])
     expect(result.results.map((match) => match.id)).toEqual(['3', '1', '4'])
     expect(result.counts).toEqual({ all: 4, live: 1, upcoming: 1, results: 3 })

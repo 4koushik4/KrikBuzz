@@ -40,7 +40,16 @@ export function categorizeMatches(
   const items: CricketMatchListItem[] = [...(data.live ?? []), ...(data.recent ?? []), ...(data.upcoming ?? [])]
   for (const item of items) {
     const card = toCricketCard(item)
-    if (!card.id || byId.has(card.id)) continue
+    if (!card.id) continue
+    const existing = byId.get(card.id)
+    if (existing) {
+      // Only the upcoming listing carries match_start_timestamp, so keep it when
+      // a repeated live/recent listing won the dedupe.
+      if (existing.matchStartTimestamp == null && card.matchStartTimestamp != null) {
+        byId.set(card.id, { ...existing, matchStartTimestamp: card.matchStartTimestamp })
+      }
+      continue
+    }
     byId.set(card.id, card)
   }
 

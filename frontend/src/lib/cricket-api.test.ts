@@ -24,7 +24,16 @@ describe('fetchAllMatches', () => {
         { title: 'missing id' },
       ],
       recent: [{ match_id: 99, category: 'recent', title: 'A vs B - A won', url: '' }],
-      upcoming: [{ match_id: '5', category: 'upcoming', title: 'C vs D - Preview', url: 'https://cb/5' }],
+      upcoming: [
+        {
+          match_id: '5',
+          category: 'upcoming',
+          title: 'C vs D - Preview',
+          url: 'https://cb/5',
+          match_start_timestamp: 1798241400000,
+        },
+        { match_id: '6', category: 'upcoming', title: 'E vs F', url: '', match_start_timestamp: null },
+      ],
       counts: { live: 14, recent: 143, upcoming: 14 },
     })
 
@@ -34,10 +43,18 @@ describe('fetchAllMatches', () => {
       expect.objectContaining({ headers: { Accept: 'application/json' } }),
     )
     expect(result.live).toEqual([
-      { match_id: '151657', category: 'live', title: 'IND vs SL - IND won', url: 'https://cb/1' },
+      {
+        match_id: '151657',
+        category: 'live',
+        title: 'IND vs SL - IND won',
+        url: 'https://cb/1',
+        match_start_timestamp: null,
+      },
     ])
     expect(result.recent[0]?.match_id).toBe('99')
-    expect(result.upcoming).toHaveLength(1)
+    expect(result.upcoming).toHaveLength(2)
+    expect(result.upcoming[0]?.match_start_timestamp).toBe(1798241400000)
+    expect(result.upcoming[1]?.match_start_timestamp).toBeNull()
     expect(result.counts).toEqual({ live: 14, recent: 143, upcoming: 14 })
   })
 

@@ -5,6 +5,8 @@ export interface CricketMatchListItem {
   category: CricketCategory
   title: string
   url: string
+  /** Scheduled start time as Unix epoch milliseconds; null when the feed has none. */
+  match_start_timestamp?: number | null
 }
 
 export interface CricketMatchCounts {
@@ -271,6 +273,7 @@ function normalizeList(value: unknown, category: CricketCategory): CricketMatchL
       category: rawCategory === 'live' || rawCategory === 'recent' || rawCategory === 'upcoming' ? rawCategory : category,
       title: asString(entry.title, `Match ${matchId}`),
       url: asString(entry.url),
+      match_start_timestamp: asNullableNumber(entry.match_start_timestamp),
     })
   }
   return items

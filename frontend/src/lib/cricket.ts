@@ -14,6 +14,7 @@ export interface CricketCardModel {
   descriptor: string | null
   state: ProviderState
   url: string | null
+  matchStartTimestamp: number | null
 }
 
 export interface ParsedMatchTitle {
@@ -97,7 +98,20 @@ export function toCricketCard(item: CricketMatchListItem): CricketCardModel {
     descriptor: parsed.descriptor,
     state: cricketStateFromItem(item),
     url: item.url || null,
+    matchStartTimestamp: item.match_start_timestamp ?? null,
   }
+}
+
+/** Formats a scheduled start timestamp for upcoming match cards, in the viewer's local time. */
+export function formatMatchStart(timestamp: number | null | undefined): string | null {
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return null
+  return new Date(timestamp).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })
 }
 
 const TERMINAL_STATE_PATTERN = /^(complete|completed|result|abandoned|cancel(?:l)?ed|no result)\b/i
