@@ -1,0 +1,92 @@
+# Render blueprint: Node.js core backend + Python Cricbuzz data service.
+# Apply from Render (New > Blueprint) or `render blueprint launch`.
+services:
+  - type: web
+    name: krikbuzz-backend
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm --filter backend db:generate && pnpm --filter backend db:migrate
+    startCommand: pnpm --filter backend start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: CRICBUZZ_SERVICE_URL
+        sync: false
+      - key: CRICBUZZ_SERVICE_API_KEY
+        sync: false
+      - key: CRICBUZZ_SYNC_ENABLED
+        value: "true"
+      - key: CRICBUZZ_SYNC_INTERVAL_MS
+        value: "30000"
+      - key: CRICBUZZ_IDLE_SYNC_INTERVAL_MS
+        value: "900000"
+      - key: SIMULATOR_ENABLED
+        value: "true"
+      - key: SIMULATOR_INTERVAL_MS
+        value: "3000"
+      - key: AI_ENABLED
+        value: "true"
+      - key: AI_MODEL
+        value: google/gemini-2.5-flash-lite
+      - key: GROQ_API_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+
+  - type: web
+    name: krikbuzz-cricbuzz-data
+    runtime: python
+    plan: free
+    region: oregon
+    rootDir: cricbuzz-data-service
+    buildCommand: pip install --no-cache-dir -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.6
+      - key: CRICBUZZ_BASE_URL
+        value: https://www.cricbuzz.com
+      - key: CRICBUZZ_USER_AGENT
+        value: KrikbuzzDataBot/1.0 (+https://krikbuzz.example/bot)
+      - key: CRICBUZZ_MIN_REQUEST_INTERVAL_SECONDS
+        value: "2.0"
+      - key: CRICBUZZ_REQUEST_TIMEOUT_SECONDS
+        value: "12"
+      - key: CRICBUZZ_MAX_RETRIES
+        value: "3"
+      - key: CRICBUZZ_MAX_REQUESTS_PER_SYNC
+        value: "40"
+      - key: CRICBUZZ_LIVE_REFRESH_SECONDS
+        value: "30"
+      - key: CRICBUZZ_UPCOMING_REFRESH_SECONDS
+        value: "600"
+      - key: CRICBUZZ_COMPLETED_REFRESH_SECONDS
+        value: "3600"
+      - key: CRICBUZZ_SYNC_ENABLED
+        value: "true"
+      - key: CRICBUZZ_RESPECT_ROBOTS_TXT
+        value: "true"
+      - key: CRICBUZZ_ROBOTS_FAIL_CLOSED
+        value: "true"
+      # Must exactly match CRICBUZZ_SERVICE_API_KEY on krikbuzz-backend.
+      - key: CRICBUZZ_SERVICE_API_KEY
+        sync: false

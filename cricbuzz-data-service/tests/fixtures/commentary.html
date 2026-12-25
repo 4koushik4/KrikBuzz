@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>India vs Australia - Commentary Fixture</title>
+  </head>
+  <body>
+    <ul class="cb-ltst-wgt-hdr" data-commentary-list>
+      <li
+        data-commentary-entry
+        data-innings="2"
+        data-over="16"
+        data-ball="1"
+        data-runs="4"
+        data-batter="Travis Head"
+        data-bowler="Jasprit Bumrah"
+        data-timestamp="2026-12-25T16:10:00+00:00"
+      >
+        <span class="cb-ball-label">16.1</span>
+        <p class="cb-comms">FOUR! Head punches Bumrah through the covers and finds the gap.</p>
+      </li>
+
+      <li
+        data-commentary-entry
+        data-innings="2"
+        data-over="16"
+        data-ball="2"
+        data-runs="1"
+        data-extras="1"
+        data-extra-type="wide"
+        data-legal="false"
+        data-batter="Travis Head"
+        data-bowler="Jasprit Bumrah"
+        data-timestamp="2026-12-25T16:10:20+00:00"
+      >
+        <span class="cb-ball-label">16.2</span>
+        <p class="cb-comms">Wide down the leg side, extra run and the umpire signals wide.</p>
+      </li>
+
+      <li
+        data-commentary-entry
+        data-innings="2"
+        data-over="16"
+        data-ball="3"
+        data-runs="1"
+        data-batter="Travis Head"
+        data-bowler="Jasprit Bumrah"
+        data-timestamp="2026-12-25T16:10:35+00:00"
+      >
+        <span class="cb-ball-label">16.3</span>
+        <p class="cb-comms">Head nudges it to mid-wicket and takes a single.</p>
+      </li>
+
+      <!-- Correction for the same ball: runs changed from 1 to 2. -->
+      <li
+        data-commentary-entry
+        data-innings="2"
+        data-over="16"
+        data-ball="3"
+        data-runs="2"
+        data-batter="Travis Head"
+        data-bowler="Jasprit Bumrah"
+        data-timestamp="2026-12-25T16:10:40+00:00"
+      >
+        <span class="cb-ball-label">16.3</span>
+        <p class="cb-comms">Correction: two runs taken to deep mid-wicket.</p>
+      </li>
+
+      <li
+        data-commentary-entry
+        data-innings="2"
+        data-over="16"
+        data-ball="4"
+        data-runs="0"
+        data-wicket="true"
+        data-wicket-type="caught"
+        data-batter="Mitchell Marsh"
+        data-bowler="Jasprit Bumrah"
+        data-timestamp="2026-12-25T16:10:50+00:00"
+      >
+        <span class="cb-ball-label">16.4</span>
+        <p class="cb-comms">OUT! Marsh slices it straight to cover and Bumrah strikes.</p>
+      </li>
+
+      <!-- Repeated identical entry for 16.1: must be deduplicated. -->
+      <li
+        data-commentary-entry
+        data-innings="2"
+        data-over="16"
+        data-ball="1"
+        data-runs="4"
+        data-batter="Travis Head"
+        data-bowler="Jasprit Bumrah"
+        data-timestamp="2026-12-25T16:10:00+00:00"
+      >
+        <span class="cb-ball-label">16.1</span>
+        <p class="cb-comms">FOUR! Head punches Bumrah through the covers and finds the gap.</p>
+      </li>
+
+      <!-- Commentary only: no over.ball marker or runs, so it is never a delivery. -->
+      <li data-commentary-entry data-innings="2" data-timestamp="2026-12-25T16:11:00+00:00">
+        <p class="cb-comms">Drinks break - Australia need 34 from 24 balls.</p>
+      </li>
+
+      <!-- Out-of-order timestamp: an older ball delivered later in the feed. -->
+      <li
+        data-commentary-entry
+        data-innings="2"
+        data-over="15"
+        data-ball="6"
+        data-runs="6"
+        data-batter="Travis Head"
+        data-bowler="Hardik Pandya"
+        data-timestamp="2026-12-25T16:08:10+00:00"
+      >
+        <span class="cb-ball-label">15.6</span>
+        <p class="cb-comms">SIX! Head clears the ropes over long-on.</p>
+      </li>
+    </ul>
+  </body>
+</html>

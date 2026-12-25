@@ -1,0 +1,35 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+.next/
+build/
+*.tsbuildinfo
+
+# env files (never commit secrets)
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env
+
+# vercel / runtime
+.vercel
+.data/
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# test output
+coverage/
+test-results/
+
+# python service
+__pycache__/
+*.py[cod]
+.pytest_cache/
+cricbuzz-data-service/.venv/
+cricbuzz-data-service/.env

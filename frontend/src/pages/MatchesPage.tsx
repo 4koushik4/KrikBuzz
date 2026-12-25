@@ -1,0 +1,422 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Activity, CalendarClock, History, LayoutGrid, RefreshCw, Search, TriangleAlert, X } from 'lucide-react'
+import { WakingUpNotice } from '../components/cricket/CricketStates'
+import { CricketMatchCard } from '../components/matches/CricketMatchCard'
+import { LiveDataStatus } from '../components/matches/LiveDataStatus'
+import { DemoMatchCard } from '../components/matches/MatchCard'
+import { Button, buttonStyles } from '../components/ui/Button'
+import { Input } from '../components/ui/Input'
+import { useCricketMatches, useSlowLoading } from '../hooks/useCricket'
+import { useMatches } from '../hooks/useMatches'
+import { useTitle } from '../hooks/useTitle'
+import { toCricketCard, type CricketCardModel } from '../lib/cricket'
+import type { MatchSummary } from '../lib/types'
+import { cn } from '../lib/utils'
+
+type FilterValue = 'all' | 'live' | 'upcoming' | 'completed'
+
+const PAGE_SIZE = 12
+const SECTION_PREVIEW = 6
+
+const FILTERS: Array<{ value: FilterValue; label: string; icon: typeof Activity }> = [
+  { value: 'all', label: 'All', icon: LayoutGrid },
+  { value: 'live', label: 'Live', icon: Activity },
+  { value: 'upcoming', label: 'Upcoming', icon: CalendarClock },
+  { value: 'completed', label: 'Recent', icon: History },
+]
+
+function normalizeFilter(value: string | null): FilterValue {
+  if (value === 'live' || value === 'upcoming') return value
+  if (value === 'completed' || value === 'recent') return 'completed'
+  return 'all'
+}
+
+function matchesQuery(match: CricketCardModel, query: string): boolean {
+  if (!query) return true
+  const haystack = [match.title, match.teamA, match.teamB, match.statusText ?? '', match.descriptor ?? '']
+  return haystack.some((text) => text.toLowerCase().includes(query))
+}
+
+function demoMatchesQuery(demo: MatchSummary | undefined, query: string): boolean {
+  if (!query) return true
+  if (!demo) return false
+  const haystack = [demo.name, demo.teamA, demo.teamB, demo.teamAShort, demo.teamBShort, 'demo']
+  return haystack.some((text) => text.toLowerCase().includes(query))
+}
+
+function SectionHeading({
+  eyebrow,
+  title,
+  count,
+  action,
+}: {
+  eyebrow: string
+  title: string
+  count?: number
+  action?: { to: string; label: string }
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <p className="eyebrow text-primary">{eyebrow}</p>
+        <h2 className="mt-1 flex items-baseline gap-2.5 font-display text-3xl font-extrabold uppercase leading-none tracking-tight sm:text-4xl">
+          {title}
+          {count !== undefined ? (
+            <span className="font-sans text-sm font-semibold tracking-normal text-muted tabular-nums">{count}</span>
+          ) : null}
+        </h2>
+      </div>
+      {action ? (
+        <Link to={action.to} className={buttonStyles('outline', 'sm')}>
+          {action.label}
+        </Link>
+      ) : null}
+    </div>
+  )
+}
+
+function SkeletonGrid() {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true" aria-label="Loading matches">
+      {Array.from({ length: 6 }).map((_, index) => (
+        <div key={index} className="panel space-y-4 p-5">
+          <div className="h-4 w-32 animate-pulse rounded bg-surface-2" />
+          <div className="h-8 w-full animate-pulse rounded-lg bg-surface-2" />
+          <div className="h-8 w-full animate-pulse rounded-lg bg-surface-2" />
+          <div className="h-3 w-2/3 animate-pulse rounded bg-surface-2" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function ShowMoreButton({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="flex justify-center">
+      <Button variant="outline" size="sm" onClick={onClick}>
+        Show more matches
+      </Button>
+    </div>
+  )
+}
+
+export function MatchesPage() {
+  useTitle('Live matches, fixtures & results')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const filter = normalizeFilter(searchParams.get('status'))
+  const initialQuery = searchParams.get('q') ?? ''
+  const [searchInput, setSearchInput] = useState(initialQuery)
+  const [query, setQuery] = useState(initialQuery.trim().toLowerCase())
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+
+  const { data, isLoading, isError, error, refetch, isFetching, dataUpdatedAt } = useCricketMatches()
+  // The permanent demo match still comes from the app's own simulator backend.
+  const { data: legacyData } = useMatches()
+  const wakeNotice = useSlowLoading(isLoading || (isError && isFetching))
+
+  // Debounce the team search, then reflect it in the URL so results are shareable.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const trimmed = searchInput.trim()
+      setQuery(trimmed.toLowerCase())
+      setSearchParams(
+        (previous) => {
+          const next = new URLSearchParams(previous)
+          if (trimmed) next.set('q', trimmed)
+          else next.delete('q')
+          return next
+        },
+        { replace: true },
+      )
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [searchInput, setSearchParams])
+
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE)
+  }, [filter, query])
+
+  function setFilter(value: FilterValue) {
+    setSearchParams(
+      (previous) => {
+        const next = new URLSearchParams(previous)
+        if (value === 'all') next.delete('status')
+        else next.set('status', value)
+        return next
+      },
+      { replace: false },
+    )
+  }
+
+  const demo = useMemo(
+    () => legacyData?.matches.find((match): match is MatchSummary => match.kind === 'demo'),
+    [legacyData],
+  )
+
+  const cards = useMemo(
+    () => ({
+      live: (data?.live ?? []).map(toCricketCard),
+      recent: (data?.recent ?? []).map(toCricketCard),
+      upcoming: (data?.upcoming ?? []).map(toCricketCard),
+    }),
+    [data],
+  )
+
+  const counts = useMemo(() => {
+    const live = data?.counts.live ?? cards.live.length
+    const upcoming = data?.counts.upcoming ?? cards.upcoming.length
+    const recent = data?.counts.recent ?? cards.recent.length
+    return { all: live + upcoming + recent, live, upcoming, completed: recent }
+  }, [data, cards])
+
+  const byState = useMemo(
+    () => ({
+      live: cards.live.filter((match) => matchesQuery(match, query)),
+      upcoming: cards.upcoming.filter((match) => matchesQuery(match, query)),
+      recent: cards.recent.filter((match) => matchesQuery(match, query)),
+    }),
+    [cards, query],
+  )
+
+  const showDemo = (filter === 'all' || filter === 'live') && demoMatchesQuery(demo, query)
+  const showLive = filter === 'all' || filter === 'live'
+  const showUpcoming = filter === 'all' || filter === 'upcoming'
+  const showRecent = filter === 'all' || filter === 'completed'
+
+  const liveVisible = filter === 'all' ? byState.live.slice(0, SECTION_PREVIEW) : byState.live.slice(0, visibleCount)
+  const upcomingVisible =
+    filter === 'all' ? byState.upcoming.slice(0, SECTION_PREVIEW) : byState.upcoming.slice(0, visibleCount)
+  const recentVisible =
+    filter === 'all' ? byState.recent.slice(0, SECTION_PREVIEW) : byState.recent.slice(0, visibleCount)
+
+  const liveSectionCount = query ? byState.live.length : counts.live
+  const upcomingSectionCount = query ? byState.upcoming.length : counts.upcoming
+  const recentSectionCount = query ? byState.recent.length : counts.completed
+
+  const hasResults =
+    (showLive && (showDemo || byState.live.length > 0)) ||
+    (showUpcoming && byState.upcoming.length > 0) ||
+    (showRecent && byState.recent.length > 0)
+
+  const liveAction =
+    filter === 'all' && (byState.live.length > SECTION_PREVIEW || counts.live > SECTION_PREVIEW)
+      ? { to: '/matches?status=live', label: 'All live' }
+      : undefined
+  const upcomingAction =
+    filter === 'all' && (byState.upcoming.length > SECTION_PREVIEW || counts.upcoming > SECTION_PREVIEW)
+      ? { to: '/matches?status=upcoming', label: 'All fixtures' }
+      : undefined
+  const recentAction =
+    filter === 'all' && (byState.recent.length > SECTION_PREVIEW || counts.completed > SECTION_PREVIEW)
+      ? { to: '/matches?status=completed', label: 'All recent' }
+      : undefined
+
+  return (
+    <div className="space-y-7">
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="eyebrow text-primary">Match directory</p>
+          <h1 className="mt-1 font-display text-4xl font-extrabold uppercase leading-[0.95] tracking-tight text-balance sm:text-5xl">
+            Live matches, fixtures &amp; results
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted text-pretty">
+            Real-world matches synced through our live data service, plus the permanent ball-by-ball demo
+            match that never goes offline.
+          </p>
+        </div>
+        <Link to="/live" className={buttonStyles('outline', 'sm')}>
+          <Activity className="size-4" aria-hidden="true" />
+          Demo match centre
+        </Link>
+      </header>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {data ? (
+          <LiveDataStatus updatedAt={dataUpdatedAt} />
+        ) : (
+          <span className="text-xs text-muted">
+            {isError ? 'Live data service unavailable' : 'Connecting to the live data service...'}
+          </span>
+        )}
+        {isFetching && !isLoading ? (
+          <span className="inline-flex items-center gap-1.5 text-xs text-muted" role="status">
+            <RefreshCw className="size-3 animate-spin" aria-hidden="true" />
+            Refreshing
+          </span>
+        ) : null}
+      </div>
+
+      <div className="panel flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between sm:p-4">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter matches by status">
+          {FILTERS.map((item) => {
+            const active = filter === item.value
+            const Icon = item.icon
+            return (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(item.value)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-semibold transition-colors',
+                  active ? 'bg-primary text-primary-foreground' : 'bg-surface-2 text-muted hover:text-foreground',
+                )}
+              >
+                <Icon className="size-4" aria-hidden="true" />
+                {item.label}
+                <span className={cn('text-xs tabular-nums', active ? 'text-primary-foreground/80' : 'text-muted')}>
+                  {counts[item.value]}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="relative sm:w-72">
+          <label htmlFor="match-search" className="sr-only">
+            Search matches by team or competition
+          </label>
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+          <Input
+            id="match-search"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="Search teams or competitions"
+            autoComplete="off"
+            maxLength={80}
+            className="w-full pl-10 pr-10"
+          />
+          {searchInput ? (
+            <button
+              type="button"
+              onClick={() => setSearchInput('')}
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-foreground"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      {isLoading ? (
+        <div className="space-y-4">
+          {wakeNotice ? <WakingUpNotice /> : null}
+          <SkeletonGrid />
+        </div>
+      ) : isError && !data ? (
+        <div className="space-y-4">
+          {wakeNotice && isFetching ? <WakingUpNotice /> : null}
+          <div className="panel flex items-start gap-3 border-danger/40 p-5" role="alert">
+            <TriangleAlert className="mt-0.5 size-5 shrink-0 text-danger" aria-hidden="true" />
+            <div>
+              <p className="font-semibold">We couldn&apos;t load the match directory</p>
+              <p className="mt-0.5 text-sm text-muted">
+                {error instanceof Error ? error.message : 'Please try again in a moment.'}
+              </p>
+              <Button variant="outline" size="sm" className="mt-3" loading={isFetching} onClick={() => void refetch()}>
+                <RefreshCw className="size-4" aria-hidden="true" />
+                Retry
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : !data ? (
+        <div className="space-y-4">
+          {wakeNotice ? <WakingUpNotice /> : null}
+          <SkeletonGrid />
+        </div>
+      ) : !hasResults ? (
+        <div className="panel flex flex-col items-center gap-3 px-6 py-14 text-center">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-surface-2 text-muted" aria-hidden="true">
+            <Search className="size-5" />
+          </span>
+          <h2 className="font-display text-3xl font-extrabold uppercase tracking-tight">No matches found</h2>
+          <p className="max-w-md text-sm text-muted">
+            {query
+              ? `Nothing on the live feed matches "${searchInput.trim()}". Try another team or clear the search.`
+              : 'No matches in this view right now. The demo match is always available on the Live tab.'}
+          </p>
+          <div className="mt-1 flex flex-wrap justify-center gap-2">
+            {query ? (
+              <Button variant="outline" size="sm" onClick={() => setSearchInput('')}>
+                Clear search
+              </Button>
+            ) : null}
+            <Link to="/live" className={buttonStyles('primary', 'sm')}>
+              Open demo match
+            </Link>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-10">
+          {showLive && (showDemo || byState.live.length > 0) ? (
+            <section className="space-y-4" aria-label="Live matches">
+              <SectionHeading
+                eyebrow="On right now"
+                title="Live now"
+                count={liveSectionCount}
+                action={liveAction}
+              />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {showDemo && demo ? <DemoMatchCard match={demo} /> : null}
+                {liveVisible.map((match) => (
+                  <CricketMatchCard key={match.id} match={match} />
+                ))}
+              </div>
+              {byState.live.length === 0 ? (
+                <p className="text-sm text-muted">
+                  {query
+                    ? 'No real-world live matches match your search - the demo match above runs 24/7.'
+                    : 'No real-world match is live at this moment. The demo match above runs 24/7.'}
+                </p>
+              ) : null}
+              {filter === 'live' && byState.live.length > visibleCount ? (
+                <ShowMoreButton onClick={() => setVisibleCount((count) => count + PAGE_SIZE)} />
+              ) : null}
+            </section>
+          ) : null}
+
+          {showUpcoming && byState.upcoming.length > 0 ? (
+            <section className="space-y-4" aria-label="Upcoming matches">
+              <SectionHeading
+                eyebrow="Next on the calendar"
+                title="Upcoming"
+                count={upcomingSectionCount}
+                action={upcomingAction}
+              />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {upcomingVisible.map((match) => (
+                  <CricketMatchCard key={match.id} match={match} />
+                ))}
+              </div>
+              {filter === 'upcoming' && byState.upcoming.length > visibleCount ? (
+                <ShowMoreButton onClick={() => setVisibleCount((count) => count + PAGE_SIZE)} />
+              ) : null}
+            </section>
+          ) : null}
+
+          {showRecent && byState.recent.length > 0 ? (
+            <section className="space-y-4" aria-label="Recent results">
+              <SectionHeading
+                eyebrow="Fresh off the pitch"
+                title="Recent"
+                count={recentSectionCount}
+                action={recentAction}
+              />
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {recentVisible.map((match) => (
+                  <CricketMatchCard key={match.id} match={match} />
+                ))}
+              </div>
+              {filter === 'completed' && byState.recent.length > visibleCount ? (
+                <ShowMoreButton onClick={() => setVisibleCount((count) => count + PAGE_SIZE)} />
+              ) : null}
+            </section>
+          ) : null}
+        </div>
+      )}
+    </div>
+  )
+}

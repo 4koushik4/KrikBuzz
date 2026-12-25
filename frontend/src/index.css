@@ -1,0 +1,96 @@
+@import 'tailwindcss';
+
+@theme inline {
+  --font-sans: 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Barlow Condensed', 'Arial Narrow', ui-sans-serif, sans-serif;
+
+  --color-background: #050a12;
+  --color-surface: #0b1523;
+  --color-surface-2: #122033;
+  --color-border: #1e3046;
+  --color-foreground: #f1f6fb;
+  --color-muted: #8ea4ba;
+  --color-primary: #2bf58a;
+  --color-primary-foreground: #032012;
+  --color-accent: #ffb454;
+  --color-accent-foreground: #2a1600;
+  --color-danger: #ff6b6b;
+
+  --animate-pulse-live: pulse-live 1.8s ease-in-out infinite;
+  --animate-rise: rise 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-sheen: sheen 2.4s linear infinite;
+}
+
+@keyframes pulse-live {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheen {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    line-height: 1.55;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  ::selection {
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border) transparent;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-2xl border border-border bg-surface;
+  }
+
+  .panel-2 {
+    @apply rounded-xl border border-border bg-surface-2;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-bold uppercase tracking-[0.2em] text-muted;
+  }
+}

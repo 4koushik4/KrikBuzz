@@ -1,0 +1,25 @@
+{
+  "name": "krikbuzz-live",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@12.3.4",
+  "description": "Krikbuzz Live - real-time cricket match centre with AI commentary, predictions, leaderboard and fan chat",
+  "scripts": {
+    "dev": "pnpm --parallel --filter backend --filter frontend dev",
+    "dev:backend": "pnpm --filter backend dev",
+    "dev:frontend": "pnpm --filter frontend dev",
+    "build": "pnpm --filter backend typecheck && pnpm --filter frontend build",
+    "test": "pnpm --filter backend test && pnpm --filter frontend test",
+    "test:backend": "pnpm --filter backend test",
+    "test:frontend": "pnpm --filter frontend test",
+    "test:scraper": "cd cricbuzz-data-service && ${PYTHON:-python3} -m pytest",
+    "dev:scraper": "cd cricbuzz-data-service && uvicorn app.main:app --host 0.0.0.0 --port 8000",
+    "test:load": "pnpm --filter backend test:load",
+    "ws:smoke": "pnpm --filter backend ws:smoke",
+    "db:generate": "pnpm --filter backend db:generate",
+    "db:migrate": "pnpm --filter backend db:migrate",
+    "db:migrate:dev": "pnpm --filter backend db:migrate:dev",
+    "db:seed": "pnpm --filter backend db:seed",
+    "test:redis": "pnpm --filter backend exec vitest run tests/integration/redis-bus.test.ts"
+  }
+}

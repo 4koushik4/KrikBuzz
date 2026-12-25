@@ -1,0 +1,274 @@
+// Krikbuzz Live - PostgreSQL schema (Prisma ORM)
+// Every match statistic shown in the app is derived from persisted Ball rows.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+enum Role {
+  fan
+  admin
+}
+
+enum ExtraType {
+  wide
+  noball
+}
+
+enum PredictionStatus {
+  pending
+  scored
+}
+
+model User {
+  id           String          @id @default(cuid())
+  name         String
+  email        String          @unique
+  passwordHash String
+  role         Role            @default(fan)
+  createdAt    DateTime        @default(now())
+
+  predictions       Prediction[]
+  chatMessages      ChatMessage[]
+  leaderboards      Leaderboard[]
+  pushSubscriptions PushSubscription[]
+
+  @@map("users")
+}
+
+model Match {
+  id             String   @id
+  // "demo" = the permanent simulator match; "provider" = synced from the Cricbuzz data service.
+  kind           String   @default("demo")
+  // SIMULATOR | CRICBUZZ | MANUAL - the origin of every record on the match.
+  sourceType     String   @default("SIMULATOR")
+  // Source-side identifier (stable per source, never interchangeable with our internal id).
+  sourceMatchId  String?  @unique
+  // Primary data type carried by the match record: DELIVERY | COMMENTARY | SCORE_SNAPSHOT | SCORECARD.
+  dataType       String   @default("DELIVERY")
+  name           String
+  teamA          String
+  teamB          String
+  teamAShort     String
+  teamBShort     String
+  venue          String
+  totalOvers     Int      @default(6)
+  // Roster of each side: [{ name, role: "batter" | "bowler" | "allrounder" }]
+  squadA         Json
+  squadB         Json
+  // demo: "live". provider: "live" | "upcoming" | "completed".
+  status         String   @default("live")
+  competition    String?
+  matchType      String?
+  startTime      DateTime?
+  statusText     String?
+  teamAImage     String?
+  teamBImage     String?
+  // Normalized source score snapshot (innings, chase equation, state).
+  providerSnapshot Json?
+  // Normalized source scorecard (innings, batting and bowling cards).
+  providerScorecard Json?
+  lastSyncedAt   DateTime?
+  // Admin visibility switch for provider matches. The demo match is never hidden.
+  visible        Boolean  @default(true)
+  currentInnings Int      @default(1)
+  // A cycle is one complete T6 match. When both innings end, a new cycle starts
+  // so the demo match runs forever while ball sequence numbers keep increasing.
+  currentCycle   Int      @default(1)
+  createdAt      DateTime @default(now())
+
+  balls          Ball[]
+  predictions    Prediction[]
+  chatMessages   ChatMessage[]
+  leaderboards   Leaderboard[]
+  inningsSummaries InningsSummary[]
+  providerUpdates  ProviderUpdate[]
+
+  @@index([kind, status])
+  @@index([sourceType])
+  @@map("matches")
+}
+
+// One row per detected score change in a source match - the snapshot
+// timeline shown alongside any verified deliveries that were synced.
+model ProviderUpdate {
+  id         String   @id @default(cuid())
+  matchId    String
+  match      Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  at         DateTime @default(now())
+  state      String
+  statusText String
+  scoreline  String
+
+  @@index([matchId, at])
+  @@map("provider_updates")
+}
+
+model ProviderSyncRun {
+  id               String    @id @default(cuid())
+  provider         String    @default("cricbuzz")
+  trigger          String
+  status           String    @default("running")
+  startedAt        DateTime  @default(now())
+  finishedAt       DateTime?
+  durationMs       Int?
+  matchesSeen      Int       @default(0)
+  matchesCreated   Int       @default(0)
+  matchesUpdated   Int       @default(0)
+  deliveriesNew    Int       @default(0)
+  deliveriesSkipped Int      @default(0)
+  requestsMade     Int?
+  cacheHits        Int?
+  error            String?
+
+  @@index([startedAt])
+  @@map("provider_sync_runs")
+}
+
+model ProviderStatus {
+  provider           String    @id
+  lastAttemptAt      DateTime?
+  lastSuccessAt      DateTime?
+  lastError          String?
+  lastErrorAt        DateTime?
+  // Health reported by the Cricbuzz data service: ok | blocked | robots_disallowed | rate_limited | unavailable.
+  scraperState       String?
+  scraperLimitation  String?
+  discoveredActive   Int?
+  requestsMade       Int?
+  cacheHits          Int?
+  lockOwner          String?
+  lockExpiresAt      DateTime?
+  updatedAt          DateTime  @updatedAt
+
+  @@map("provider_status")
+}
+
+model Ball {
+  id             String    @id @default(cuid())
+  matchId        String
+  match          Match     @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  seq            Int
+  cycle          Int       @default(1)
+  innings        Int
+  overNumber     Int
+  ballNumber     Int
+  batterName     String
+  nonStrikerName String
+  bowlerName     String
+  batterRuns     Int       @default(0)
+  extras         Int       @default(0)
+  extraType      ExtraType?
+  isLegal        Boolean
+  isWicket       Boolean   @default(false)
+  wicketType     String?
+  commentary     String?
+  commentarySource String?
+  // Source delivery identity (e.g. "2:16.4") used to deduplicate scraped deliveries.
+  sourceRecordKey  String?
+  // Original description from the source page, kept separate from generated commentary.
+  sourceDescription String?
+  sourceTimestamp  DateTime?
+  dataType       String    @default("DELIVERY")
+  createdAt      DateTime  @default(now())
+
+  @@unique([matchId, seq])
+  @@unique([matchId, sourceRecordKey])
+  @@index([matchId, cycle, innings, overNumber])
+  @@index([matchId, createdAt])
+  @@map("balls")
+}
+
+model Prediction {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matchId   String
+  match     Match            @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  cycle     Int
+  innings   Int
+  over      Int
+  bucket    String
+  points    Int              @default(0)
+  status    PredictionStatus @default(pending)
+  createdAt DateTime         @default(now())
+  scoredAt  DateTime?
+
+  // One prediction per fan per over of an innings.
+  @@unique([userId, matchId, cycle, innings, over])
+  @@index([matchId, cycle, innings, over])
+  @@map("predictions")
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matchId   String
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([matchId, createdAt])
+  @@index([userId, matchId, createdAt])
+  @@map("chat_messages")
+}
+
+model Leaderboard {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matchId            String
+  match              Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  points             Int      @default(0)
+  correctPredictions Int      @default(0)
+  predictionCount    Int      @default(0)
+  updatedAt          DateTime @updatedAt
+
+  @@unique([userId, matchId])
+  @@index([matchId, points])
+  @@map("leaderboards")
+}
+
+model InningsSummary {
+  id         String   @id @default(cuid())
+  matchId    String
+  match      Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  cycle      Int
+  innings    Int
+  summary    String
+  // Exactly three grounded highlight strings derived from stored balls.
+  highlights Json
+  source     String   @default("ai")
+  createdAt  DateTime @default(now())
+
+  @@unique([matchId, cycle, innings])
+  @@map("innings_summaries")
+}
+
+model SimulatorLock {
+  id        String   @id
+  ownerId   String
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+
+  @@map("simulator_locks")
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@map("push_subscriptions")
+}
