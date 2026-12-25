@@ -71,6 +71,10 @@ async function request<T>(path: string, options: { method?: string; body?: unkno
       error?.details,
     )
   }
+  // A 200 that is not JSON means the API is missing (e.g. an SPA rewrite serving index.html).
+  if (payload === null || typeof payload !== 'object') {
+    throw new ApiError(502, 'INVALID_RESPONSE', 'The server returned an unreadable response. Please try again.')
+  }
   return payload as T
 }
 
