@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Bot, Database, Send, Sparkles, UserRound } from 'lucide-react'
 import { ApiError, api } from '../../lib/api'
 import type { CricketMatchUI } from '../../lib/cricket-api'
+import { answerLiveQuestionLocal } from '../../lib/live-ask'
 import { compactLiveContext } from '../../lib/live-window'
 import type { AskResponse } from '../../lib/types'
 import { cn } from '../../lib/utils'
@@ -71,12 +72,32 @@ export function MatchAskPanel({
     try {
       const context = liveContext ? compactLiveContext(liveContext, matchId) : undefined
       const response = await api.ask(matchId, question, context)
+      if (!response || typeof response.answer !== 'string') throw new Error('Empty answer')
       pushMessage({ id: makeId(), role: 'assistant', text: response.answer, source: response.source })
       if (Array.isArray(response.suggestions) && response.suggestions.length > 0) setSuggestions(response.suggestions)
     } catch (error) {
-      const text =
-        error instanceof ApiError ? error.message : 'The match assistant could not answer right now. Please try again.'
-      pushMessage({ id: makeId(), role: 'assistant', text, source: 'fallback' })
+      const backendUnavailable =
+        !(error instanceof ApiError) ||
+        error.status === 0 ||
+        error.status >= 500 ||
+        error.code === 'NETWORK_ERROR' ||
+        error.code === 'REQUEST_FAILED'
+      if (liveContext && scopeKey && backendUnavailable) {
+        // Backend/AI unreachable (e.g. frontend-only preview): answer from this match's live feed.
+        const local = answerLiveQuestionLocal(question, liveContext)
+        pushMessage({
+          id: makeId(),
+          role: 'assistant',
+          text:
+            local ??
+            'The AI service is offline right now. Try one of the quick prompts, or ask again once the live service is connected.',
+          source: 'fallback',
+        })
+      } else {
+        const text =
+          error instanceof ApiError ? error.message : 'The match assistant could not answer right now. Please try again.'
+        pushMessage({ id: makeId(), role: 'assistant', text, source: 'fallback' })
+      }
     } finally {
       setAsking(false)
     }

@@ -1,29 +1,23 @@
-import { useEffect } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, RefreshCw, TriangleAlert } from 'lucide-react'
 import { CommentaryFeed } from '../components/match/CommentaryFeed'
+import { LiveProviderCommentary } from '../components/match/LiveProviderCommentary'
 import { MatchAskPanel } from '../components/match/MatchAskPanel'
 import { MatchChatPanel } from '../components/match/MatchChatPanel'
 import { MatchLeaderboardPanel } from '../components/match/MatchLeaderboardPanel'
 import { MATCH_FEATURES, MatchFeatureTabs, isMatchFeatureSlug, matchFeaturePath } from '../components/match/MatchToolkit'
 import { OverStrip } from '../components/match/OverStrip'
-import { ProviderDeliveries } from '../components/match/ProviderDeliveries'
 import { ProviderPredictionsPanel } from '../components/match/ProviderPredictionsPanel'
-import { ProviderUpdates } from '../components/match/ProviderUpdates'
 import { ProviderStatusPill } from '../components/matches/MatchCard'
 import { Badge } from '../components/ui/Badge'
 import { Button, buttonStyles } from '../components/ui/Button'
 import { useCricketMatchUI } from '../hooks/useCricket'
 import { useTitle } from '../hooks/useTitle'
-import { ApiError, api } from '../lib/api'
 import { phaseFromState } from '../lib/cricket'
 import { providerBackendMatchId } from '../lib/cricket-api'
 import { oversForFormat } from '../lib/live-window'
-import { connectLiveMatch } from '../lib/socket'
-import type { AnyMatchSnapshot, MatchSnapshot, ProviderState } from '../lib/types'
+import type { MatchSnapshot, ProviderState } from '../lib/types'
 import { cn } from '../lib/utils'
-import { useAuthStore } from '../store/auth'
 import { useLiveStore } from '../store/live'
 import { PredictionsBoard } from './PredictionsPage'
 
@@ -158,8 +152,6 @@ interface ProviderHeaderView {
 
 export function MatchFeaturePage() {
   const { matchId, feature: featureParam } = useParams<{ matchId: string; feature: string }>()
-  const token = useAuthStore((state) => state.token)
-  const queryClient = useQueryClient()
   const liveSnapshot = useLiveStore((state) => state.snapshot)
   const feature = isMatchFeatureSlug(featureParam)
     ? MATCH_FEATURES.find((item) => item.slug === featureParam)
@@ -168,82 +160,34 @@ export function MatchFeaturePage() {
   const backendMatchId = matchId ? (isDemoMatch ? matchId : providerBackendMatchId(matchId)) : undefined
   const liveSourceId = matchId && !isDemoMatch ? matchId.replace(/^cb-/, '') : undefined
 
-  // Provider live matches: the same 2s live-feed context that powers the match centre.
+  // Every provider toolkit page (commentary, predictions, leaderboard, chat, ask)
+  // is driven by the same 2s live-feed context as the match centre.
   const {
     data: liveContext,
     isError: liveError,
     error: liveErrorObject,
+    refetch: refetchLive,
   } = useCricketMatchUI(liveSourceId)
 
-  // The demo match runs in the browser, so its toolkit pages never wait on the backend.
-  // Provider commentary still loads verified deliveries/updates from the backend record.
-  const needsRemoteProviderDetail = Boolean(matchId && feature && !isDemoMatch && feature.slug === 'commentary')
-  const {
-    data: remoteDetail,
-    isLoading: remoteLoading,
-    isError: remoteError,
-    error: remoteErrorObject,
-    refetch,
-  } = useQuery<AnyMatchSnapshot>({
-    queryKey: ['match-detail', matchId],
-    enabled: needsRemoteProviderDetail,
-    queryFn: ({ signal }) => api.match(backendMatchId as string, signal),
-    refetchInterval: (query) => (query.state.data?.kind === 'provider' ? 20_000 : 4_000),
-  })
-
-  const providerDetail = remoteDetail?.kind === 'provider' ? remoteDetail : null
-  const providerHeader: ProviderHeaderView | null = isDemoMatch
-    ? null
-    : liveContext
+  const providerHeader: ProviderHeaderView | null =
+    !isDemoMatch && liveContext
       ? {
           name: `${liveContext.teams.team1.name} vs ${liveContext.teams.team2.name}`,
           state: phaseFromState(liveContext.state),
           matchType: liveContext.format || null,
           totalOvers: oversForFormat(liveContext.format),
         }
-      : providerDetail
-        ? {
-            name: providerDetail.match.name,
-            state: providerDetail.match.status,
-            matchType: providerDetail.match.matchType,
-            totalOvers: providerDetail.match.totalOvers,
-          }
-        : null
+      : null
 
   const headingName = isDemoMatch ? liveSnapshot?.match.name : providerHeader?.name
   useTitle(feature && headingName ? `${feature.title} · ${headingName}` : 'Match options')
-
-  // Live provider matches push verified delivery updates to signed-in viewers on this page too.
-  useEffect(() => {
-    if (!matchId || !token || isDemoMatch || !needsRemoteProviderDetail || !backendMatchId) return
-    const connection = connectLiveMatch({
-      matchId: backendMatchId,
-      since: 0,
-      getToken: () => useAuthStore.getState().token,
-      onEvent: (event) => {
-        const relevant =
-          event.type === 'ball' ||
-          event.type === 'commentary' ||
-          (event.type === 'snapshot_updated' && event.matchId === backendMatchId)
-        if (!relevant) return
-        void queryClient.invalidateQueries({ queryKey: ['match-detail', matchId] })
-        void queryClient.invalidateQueries({ queryKey: ['match-balls', backendMatchId] })
-      },
-      onStatus: () => undefined,
-    })
-    return () => connection.close()
-  }, [matchId, token, isDemoMatch, needsRemoteProviderDetail, backendMatchId, queryClient])
 
   if (!matchId) return null
   if (!feature) return <Navigate to={`/matches/${encodeURIComponent(matchId)}`} replace />
 
   const backToMatch = `/matches/${encodeURIComponent(matchId)}`
 
-  const isLoading = isDemoMatch
-    ? !liveSnapshot
-    : feature.slug === 'commentary'
-      ? !providerHeader && remoteLoading
-      : !liveContext && !liveError
+  const isLoading = isDemoMatch ? !liveSnapshot : !liveContext && !liveError
 
   if (isLoading) {
     return (
@@ -254,28 +198,7 @@ export function MatchFeaturePage() {
     )
   }
 
-  // Provider match centre errors: commentary needs the backend record; fan panels need the live feed.
-  const providerError =
-    !isDemoMatch &&
-    (feature.slug === 'commentary'
-      ? !providerDetail
-        ? { error: remoteErrorObject, retry: () => void refetch() }
-        : null
-      : !liveContext
-        ? { error: liveErrorObject, retry: undefined }
-        : null)
-
-  if (isDemoMatch && !liveSnapshot) {
-    return (
-      <div className="space-y-5">
-        <BackLink to={backToMatch} label="Back to match centre" />
-        <LoadingState />
-      </div>
-    )
-  }
-
-  if (providerError) {
-    const notFound = providerError.error instanceof ApiError && providerError.error.status === 404
+  if (!isDemoMatch && !liveContext) {
     return (
       <div className="space-y-5">
         <BackLink to="/matches" label="All matches" />
@@ -284,22 +207,18 @@ export function MatchFeaturePage() {
             <TriangleAlert className="size-5" />
           </span>
           <h1 className="font-display text-3xl font-extrabold uppercase tracking-tight">
-            {notFound ? 'Match not found' : 'We couldn’t load this match'}
+            We couldn’t load this match
           </h1>
           <p className="max-w-xl text-sm text-muted">
-            {notFound
-              ? 'This match is no longer listed on the public feed, so its options are unavailable.'
-              : providerError.error instanceof Error
-                ? providerError.error.message
-                : 'Please try again in a moment.'}
+            {liveErrorObject instanceof Error
+              ? liveErrorObject.message
+              : 'The live match feed is unavailable right now. Please try again in a moment.'}
           </p>
           <div className="flex flex-wrap gap-2">
-            {!notFound && providerError.retry ? (
-              <Button variant="outline" size="sm" onClick={providerError.retry}>
-                <RefreshCw className="size-4" aria-hidden="true" />
-                Try again
-              </Button>
-            ) : null}
+            <Button variant="outline" size="sm" onClick={() => void refetchLive()}>
+              <RefreshCw className="size-4" aria-hidden="true" />
+              Try again
+            </Button>
             <Link to="/matches" className={buttonStyles('primary', 'sm')}>
               All matches
             </Link>
@@ -374,15 +293,8 @@ export function MatchFeaturePage() {
         </header>
 
         {feature.slug === 'commentary' && isDemo && demoLive ? <DemoCommentary snapshot={demoLive} /> : null}
-        {feature.slug === 'commentary' && !isDemo && providerDetail ? (
-          <div>
-            <ProviderDeliveries
-              matchId={backendMatchId as string}
-              deliveryCount={providerDetail.deliveryCount}
-              compact
-            />
-            <ProviderUpdates updates={providerDetail.updates} statusText={providerDetail.match.statusText} />
-          </div>
+        {feature.slug === 'commentary' && !isDemo && liveContext ? (
+          <LiveProviderCommentary match={liveContext} />
         ) : null}
 
         {feature.slug === 'predictions' && isDemo ? (

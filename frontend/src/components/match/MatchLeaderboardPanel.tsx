@@ -32,6 +32,28 @@ export function MatchLeaderboardPanel({ matchId, kind }: { matchId: string; kind
   }
 
   if (isError) {
+    if (kind === 'provider') {
+      return (
+        <div className="flex flex-col items-center gap-3 px-4 py-10 text-center sm:px-5" role="status">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/12 text-primary" aria-hidden="true">
+            <Trophy className="size-6" />
+          </span>
+          <p className="font-semibold">Live standings are unavailable right now</p>
+          <p className="max-w-md text-sm leading-relaxed text-muted text-pretty">
+            We couldn’t reach the scoring service for this match a moment ago. The match data above is still live —
+            retry the standings when you’re ready.
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => void refetch()}>
+              Try again
+            </Button>
+            <Link to={matchFeaturePath(matchId, 'predictions')} className={buttonStyles('primary', 'sm')}>
+              Predict on this match
+            </Link>
+          </div>
+        </div>
+      )
+    }
     return (
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-6 sm:px-5" role="alert">
         <p className="text-sm text-danger">

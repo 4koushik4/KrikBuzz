@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../../lib/api'
+import { ApiError, api } from '../../lib/api'
 import type { CricketMatchUI } from '../../lib/cricket-api'
 import { useAskHistoryStore } from '../../store/ask'
 import { MatchAskPanel } from './MatchAskPanel'
@@ -80,5 +80,19 @@ describe('MatchAskPanel scoping', () => {
     fireEvent.change(input, { target: { value: 'Current run rate breakdown' } })
     rerenderAsk('179353', 'match:cb-179353', liveWithMatch('179353', 'In Progress'))
     expect(input.value).toBe('Current run rate breakdown')
+  })
+
+  it('falls back to a live-grounded answer when the backend is unreachable', async () => {
+    vi.mocked(api.ask).mockRejectedValueOnce(new ApiError(500, 'REQUEST_FAILED', 'Something went wrong. Please try again.'))
+    const ui = liveWithMatch('179353')
+    ui.current.at_the_crease = [{ name: 'Ravinder Kumar', on_strike: true, runs: 22, balls: 16, strike_rate: 137.5 }]
+    ui.current.bowler = { name: 'Anurag Mishra', wickets: 0, runs: 13, overs: 0.5, economy: 15.6 }
+    renderAsk('179353', 'match:cb-179353', ui)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Who is at the crease?' }))
+    })
+    await waitFor(() => expect(screen.getByText(/At the crease: Ravinder Kumar/)).toBeInTheDocument())
+    expect(screen.queryByText('Something went wrong. Please try again.')).not.toBeInTheDocument()
   })
 })
