@@ -160,7 +160,14 @@ function resolveBaseUrl(): string {
     viteEnv.VITE_CRICKET_API_BASE_URL ??
     viteEnv.NEXT_PUBLIC_API_BASE_URL ??
     nodeProcess?.env?.NEXT_PUBLIC_API_BASE_URL
-  return (configured?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '')
+  if (configured?.trim()) {
+    return configured.trim().replace(/\/+$/, '')
+  }
+  const apiBase = viteEnv.VITE_API_BASE_URL?.trim().replace(/\/+$/, '')
+  if (apiBase) {
+    return `${apiBase}/api/cricket`
+  }
+  return DEFAULT_BASE_URL
 }
 
 export const CRICKET_API_BASE_URL = resolveBaseUrl()
