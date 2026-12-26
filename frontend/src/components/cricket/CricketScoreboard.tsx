@@ -1,4 +1,3 @@
-import { MapPin } from 'lucide-react'
 import type { CricketInnings, CricketMatchUI } from '../../lib/cricket-api'
 import { findInningsForTeam, formatDecimal, oversLabel } from '../../lib/cricket'
 import { cn } from '../../lib/utils'
@@ -8,7 +7,7 @@ function ballTone(ball: string): string {
   const value = ball.trim()
   const upper = value.toUpperCase()
   if (upper === 'W' || (upper.startsWith('W') && !upper.startsWith('WD'))) {
-    return 'bg-danger text-background'
+    return 'bg-danger text-white'
   }
   if (upper.startsWith('WD') || upper === 'NB' || upper.startsWith('L') || upper === 'B') {
     return 'border border-accent/60 text-accent'
@@ -67,24 +66,14 @@ function ScoreValue({ innings }: { innings: CricketInnings | null }) {
 
 /** Header scoreboard for a live-feed match: teams, "this over" pills, status and run rate. */
 export function CricketScoreboard({ match }: { match: CricketMatchUI }) {
-  const { teams, innings, current, state, status, format, series, venue } = match
+  const { teams, innings, current, state, status } = match
   const teamList = [teams.team1, teams.team2]
   const lastInnings = innings.length > 0 ? innings[innings.length - 1] : null
   const runRate = current.run_rate ?? lastInnings?.run_rate ?? null
   const hasBalls = current.this_over_balls.length > 0
 
   return (
-    <section className="panel overflow-hidden" aria-label="Scoreboard">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 px-4 py-2.5 sm:px-5">
-        <span className="eyebrow text-primary">
-          {format ? `${format} · ` : ''}
-          {series || 'Cricket fixture'}
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-muted">
-          <MapPin className="size-3 shrink-0" aria-hidden="true" />
-          {venue || 'Venue to be confirmed'}
-        </span>
-      </header>
+    <section className="neon-card overflow-hidden" aria-label="Scoreboard">
 
       <div className="divide-y divide-border/60">
         {teamList.map((team, index) => {

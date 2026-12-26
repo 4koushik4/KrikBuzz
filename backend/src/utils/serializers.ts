@@ -61,20 +61,34 @@ export function serializeBall(ball: Ball): SerializedBall {
   }
 }
 
+export const CHAT_REACTION_KEYS = ['fire', 'clap', 'six', 'four', 'wicket', 'laugh'] as const
+export type ChatReactionKey = (typeof CHAT_REACTION_KEYS)[number]
+
+export interface ChatReactionSummary {
+  key: ChatReactionKey
+  count: number
+  userIds: string[]
+}
+
 export interface SerializedChatMessage {
   id: string
   userId: string
   name: string
   text: string
   createdAt: string
+  reactions?: ChatReactionSummary[]
 }
 
-export function serializeChatMessage(message: ChatMessage & { user: { name: string } }): SerializedChatMessage {
+export function serializeChatMessage(
+  message: ChatMessage & { user: { name: string } },
+  reactions: ChatReactionSummary[] = [],
+): SerializedChatMessage {
   return {
     id: message.id,
     userId: message.userId,
     name: message.user.name,
     text: message.text,
     createdAt: message.createdAt.toISOString(),
+    reactions,
   }
 }

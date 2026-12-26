@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, Clock3, Lock, Target, TriangleAlert } from 'lucide-react'
+import { LiveMatchPicker } from '../components/matches/LiveMatchPicker'
 import { Badge } from '../components/ui/Badge'
 import { Button, buttonStyles } from '../components/ui/Button'
 import { useTitle } from '../hooks/useTitle'
@@ -408,6 +409,25 @@ export function PredictionsBoard({
 }
 
 export function PredictionsPage() {
-  useTitle('Predictions')
-  return <PredictionsBoard />
+  useTitle('Predict live matches')
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="eyebrow text-primary">Over predictions</p>
+          <h1 className="mt-1 font-display text-4xl font-extrabold uppercase leading-none tracking-tight sm:text-5xl">
+            Pick a live match
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm text-muted text-pretty">
+            Choose any live match below to call the runs in the next over and climb its leaderboard.
+          </p>
+        </div>
+        <Link to="/leaderboard" className={buttonStyles('outline', 'sm')}>
+          Leaderboard
+        </Link>
+      </header>
+
+      <LiveMatchPicker feature="predictions" />
+    </div>
+  )
 }

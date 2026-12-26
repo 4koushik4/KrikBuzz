@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, CalendarClock, Radio, RefreshCw } from 'lucide-react'
+import { ArrowRight, CalendarClock } from 'lucide-react'
 import type { MatchSummary, ProviderInnings, ProviderMatchSummary, ProviderState } from '../../lib/types'
 import { chaseFromSummary, formatMatchTime, inningsForTeam, isDataDelayed, timeUntil } from '../../lib/provider'
 import { cn, initials, relativeTime } from '../../lib/utils'
-import { Badge } from '../ui/Badge'
 
 export function TeamLogo({
   name,
@@ -21,7 +20,7 @@ export function TeamLogo({
       <span
         aria-hidden="true"
         className={cn(
-          'flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-2 text-[10px] font-bold text-muted',
+          'flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-[11px] font-bold text-foreground/80',
           className,
         )}
       >
@@ -36,7 +35,7 @@ export function TeamLogo({
       width={32}
       height={32}
       loading="lazy"
-      className={cn('size-8 shrink-0 rounded-full bg-surface-2 object-contain', className)}
+      className={cn('size-8 shrink-0 rounded-lg bg-surface-2 object-contain', className)}
       onError={() => setFailed(true)}
     />
   )
@@ -45,24 +44,21 @@ export function TeamLogo({
 export function ProviderStatusPill({ state }: { state: ProviderState }) {
   if (state === 'live') {
     return (
-      <Badge tone="primary">
-        <span className="relative flex size-1.5" aria-hidden="true">
-          <span className="absolute inline-flex size-full animate-pulse-live rounded-full bg-primary" />
-          <span className="relative inline-flex size-1.5 rounded-full bg-primary" />
-        </span>
+      <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-bold uppercase tracking-wider text-primary">
+        <span className="size-1.5 animate-pulse-live rounded-full bg-primary" aria-hidden="true" />
         Live
-      </Badge>
+      </span>
     )
   }
   if (state === 'upcoming') {
     return (
-      <Badge tone="accent">
-        <CalendarClock className="size-3" aria-hidden="true" />
+      <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-bold uppercase tracking-wider text-accent">
+        <CalendarClock className="size-3.5" aria-hidden="true" />
         Upcoming
-      </Badge>
+      </span>
     )
   }
-  return <Badge tone="outline">Result</Badge>
+  return <span className="shrink-0 whitespace-nowrap text-xs font-bold uppercase tracking-wider text-muted">Result</span>
 }
 
 function scoreText(innings: ProviderInnings | null): string {
@@ -76,6 +72,7 @@ export function TeamRow({
   image,
   innings,
   showScore = true,
+  scoreLabel = null,
   dimmed,
   hideShort = false,
 }: {
@@ -84,20 +81,35 @@ export function TeamRow({
   image: string | null
   innings: ProviderInnings | null
   showScore?: boolean
+  scoreLabel?: string | null
   dimmed?: boolean
   hideShort?: boolean
 }) {
+  const badgeLabel = short && short !== '?' ? short.slice(0, 4) : initials(name)
   return (
-    <div className="flex items-center gap-3">
-      <TeamLogo name={name} image={image} />
+    <div className="flex min-w-0 items-center gap-2.5">
+      {image ? (
+        <TeamLogo name={name} image={image} />
+      ) : (
+        <span
+          aria-hidden="true"
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-[10px] font-bold uppercase text-foreground/80"
+        >
+          {badgeLabel}
+        </span>
+      )}
       <div className="min-w-0 flex-1">
-        <p className={cn('truncate text-sm font-semibold', dimmed && 'text-muted')}>{name}</p>
+        <p className={cn('truncate text-sm font-semibold text-foreground', dimmed && 'text-muted')}>{name}</p>
         {hideShort ? null : (
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{short}</p>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-muted">{short}</p>
         )}
       </div>
-      {showScore ? (
-        <p className={cn('shrink-0 font-display text-xl font-bold leading-none tabular-nums', dimmed && 'text-muted')}>
+      {scoreLabel ? (
+        <p className={cn('max-w-[46%] shrink-0 truncate text-right font-display text-sm font-bold leading-none tabular-nums text-foreground sm:text-base', dimmed && 'text-muted')}>
+          {scoreLabel}
+        </p>
+      ) : showScore ? (
+        <p className={cn('shrink-0 font-display text-xl font-bold leading-none tabular-nums text-foreground', dimmed && 'text-muted')}>
           {scoreText(innings)}
         </p>
       ) : null}
@@ -112,32 +124,31 @@ export function ProviderMatchCard({ match, now }: { match: ProviderMatchSummary;
   return (
     <Link
       to={`/matches/${encodeURIComponent(match.id)}`}
-      className="panel group flex flex-col gap-4 p-4 transition-colors hover:border-primary/45 focus-visible:border-primary sm:p-5"
+      className={cn(
+        'panel group flex w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden p-4 transition-all duration-150 hover:border-primary focus-visible:border-primary',
+        match.status === 'live' && 'border-primary/45',
+      )}
       aria-label={`${match.name}, ${match.statusText || match.status}`}
     >
-      <header className="flex flex-wrap items-center gap-2">
+      <header className="flex items-center gap-2 text-xs">
         <ProviderStatusPill state={match.status} />
-        <Badge tone={match.status === 'live' ? 'primary' : 'outline'}>
-          {match.status === 'live'
-            ? 'Live scores'
-            : match.status === 'completed'
-              ? 'Historical match'
-              : 'Upcoming fixture'}
-        </Badge>
-        {isDataDelayed(match.dataFreshness) ? <Badge tone="accent">Data delayed</Badge> : null}
-        {match.matchType ? <Badge tone="outline">{match.matchType}</Badge> : null}
-        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-wider text-muted">
-          {match.competition ?? 'Cricket fixture'}
-        </span>
+        {match.competition ? (
+          <>
+            <span className="text-border" aria-hidden="true">·</span>
+            <span className="min-w-0 flex-1 truncate text-muted">{match.competition}</span>
+          </>
+        ) : null}
+        {isDataDelayed(match.dataFreshness) ? <span className="shrink-0 font-semibold text-accent">Delayed</span> : null}
       </header>
 
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <TeamRow
           name={match.teamA}
           short={match.teamAShort}
           image={match.teamAImage}
           innings={inningsForTeam(match, match.teamAShort)}
           showScore={match.status !== 'upcoming'}
+          hideShort
         />
         <TeamRow
           name={match.teamB}
@@ -145,42 +156,29 @@ export function ProviderMatchCard({ match, now }: { match: ProviderMatchSummary;
           image={match.teamBImage}
           innings={inningsForTeam(match, match.teamBShort)}
           showScore={match.status !== 'upcoming'}
+          hideShort
         />
       </div>
 
       {match.status === 'live' && chase ? (
-        <p className="rounded-xl border border-primary/25 bg-primary/8 px-3 py-2 text-xs font-semibold text-primary">
+        <p className="text-xs font-semibold text-primary">
           {chase.completed
-            ? `${chase.chasingTeam} have passed the target of ${chase.target}.`
-            : `${chase.chasingTeam} need ${chase.runsNeeded} run${chase.runsNeeded === 1 ? '' : 's'}${
-                chase.ballsRemaining !== null ? ` from ${chase.ballsRemaining} balls` : ''
-              }${chase.requiredRunRate !== null ? ` · RRR ${chase.requiredRunRate.toFixed(2)}` : ''}`}
+            ? `${chase.chasingTeam} passed ${chase.target}`
+            : `${chase.chasingTeam} need ${chase.runsNeeded}${chase.ballsRemaining !== null ? ` from ${chase.ballsRemaining}b` : ''}`}
         </p>
-      ) : null}
-
-      {match.status === 'upcoming' ? (
-        <p className="flex items-center gap-2 text-sm text-muted">
-          <CalendarClock className="size-4 shrink-0 text-accent" aria-hidden="true" />
+      ) : match.status === 'upcoming' ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted">
+          <CalendarClock className="size-3.5 shrink-0 text-accent" aria-hidden="true" />
           <span className="font-semibold text-foreground">{formatMatchTime(match.startTime, now)}</span>
           {match.startTime ? <span>· {timeUntil(match.startTime, now)}</span> : null}
         </p>
+      ) : hasScore || match.statusText ? (
+        <p className="line-clamp-1 text-xs text-muted">{match.statusText || match.scoreline}</p>
       ) : null}
 
-      {hasScore || match.statusText ? (
-        <p className="line-clamp-2 text-sm leading-relaxed text-muted text-pretty">
-          {match.statusText || match.scoreline}
-        </p>
-      ) : null}
-
-      <footer className="mt-auto flex items-center justify-between gap-3 border-t border-border/60 pt-3 text-[11px] text-muted">
-        <span className="inline-flex items-center gap-1.5 uppercase tracking-wide">
-          <RefreshCw className="size-3" aria-hidden="true" />
-          {match.lastSyncedAt ? `Last updated ${relativeTime(match.lastSyncedAt, now)}` : 'Awaiting sync'}
-        </span>
-        <span className="inline-flex items-center gap-1 font-semibold text-primary">
-          Match centre
-          <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </span>
+      <footer className="mt-auto flex items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs text-muted">
+        <span>{match.lastSyncedAt ? relativeTime(match.lastSyncedAt, now) : 'Awaiting update'}</span>
+        <ArrowRight className="size-4 shrink-0 text-muted transition-all group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
       </footer>
     </Link>
   )
@@ -191,9 +189,7 @@ export function DemoMatchCard({ match }: { match: MatchSummary | undefined }) {
   const target = match?.progress.target
   const first = progress?.firstInnings ?? null
 
-  function teamInnings(
-    team: 'A' | 'B',
-  ): ProviderInnings | null {
+  function teamInnings(team: 'A' | 'B'): ProviderInnings | null {
     if (!match || !progress) return null
     const stats =
       team === 'A'
@@ -221,28 +217,26 @@ export function DemoMatchCard({ match }: { match: MatchSummary | undefined }) {
   return (
     <Link
       to="/live"
-      className="panel group flex flex-col gap-4 border-primary/35 bg-primary/5 p-4 transition-colors hover:border-primary/70 focus-visible:border-primary sm:p-5"
+      className="neon-card group flex min-h-36 w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden p-4 transition-all duration-150 hover:border-primary focus-visible:border-primary"
       aria-label="Krikbuzz demo match - always live simulator"
     >
-      <header className="flex flex-wrap items-center gap-2">
-        <Badge tone="primary">
-          <span className="relative flex size-1.5" aria-hidden="true">
-            <span className="absolute inline-flex size-full animate-pulse-live rounded-full bg-primary" />
-            <span className="relative inline-flex size-1.5 rounded-full bg-primary" />
-          </span>
-          Demo live
-        </Badge>
-        <Badge tone="outline">T6 simulator</Badge>
-        <Badge tone="outline">24/7</Badge>
+      <header className="flex items-center gap-2 text-xs">
+        <span className="inline-flex shrink-0 items-center gap-1.5 font-bold uppercase tracking-wider text-primary">
+          <span className="size-1.5 animate-pulse-live rounded-full bg-primary" aria-hidden="true" />
+          Live demo
+        </span>
+        <span className="text-border" aria-hidden="true">·</span>
+        <span className="text-muted">T6 simulator</span>
       </header>
 
-      <div className="space-y-3">
+      <div className="space-y-2.5">
         <TeamRow
           name={match?.teamA ?? 'Mumbai Mavericks'}
           short={match?.teamAShort ?? 'MM'}
           image={null}
           innings={teamInnings('A')}
           showScore={Boolean(teamInnings('A'))}
+          hideShort
         />
         <TeamRow
           name={match?.teamB ?? 'Chennai Chargers'}
@@ -250,26 +244,19 @@ export function DemoMatchCard({ match }: { match: MatchSummary | undefined }) {
           image={null}
           innings={teamInnings('B')}
           showScore={Boolean(teamInnings('B'))}
+          hideShort
         />
       </div>
 
-      <p className="text-sm leading-relaxed text-muted text-pretty">
-        {match && progress
-          ? target !== null
-            ? `${progress.striker ?? 'The batting side'} are chasing ${target} - ${progress.runs}/${progress.wickets} after ${progress.overs} overs.`
-            : `${match.battingTeam.name} are ${progress.runs}/${progress.wickets} after ${progress.overs} overs · run rate ${progress.runRate.toFixed(2)}.`
-          : 'Simulated ball-by-ball cricket, a delivery every three seconds with AI commentary, predictions and fan chat.'}
-      </p>
-
-      <footer className="mt-auto flex items-center justify-between gap-3 border-t border-primary/20 pt-3 text-[11px] text-muted">
-        <span className="inline-flex items-center gap-1.5">
-          <Radio className="size-3" aria-hidden="true" />
-          Ball-by-ball · predictions · AI commentary
+      <footer className="mt-auto flex items-center justify-between gap-3 border-t border-border/70 pt-2.5 text-xs">
+        <span className="min-w-0 truncate text-muted tabular-nums">
+          {match && progress
+            ? target !== null
+              ? `Target ${target} · ${progress.runs}/${progress.wickets} (${progress.overs})`
+              : `RR ${progress.runRate.toFixed(2)} · Ball-by-ball`
+            : 'Ball-by-ball · live 24/7'}
         </span>
-        <span className="inline-flex items-center gap-1 font-semibold text-primary">
-          Open match centre
-          <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </span>
+        <ArrowRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
       </footer>
     </Link>
   )

@@ -10,9 +10,9 @@ export default defineConfig({
   envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
   server: {
     host: '0.0.0.0',
-    port: 5173,
-    // In the v0 preview the browser only talks to the Vite origin; /api and /ws
-    // are proxied to the Express + WebSocket backend.
+    port: 3000,
+    // In preview the browser only talks to the app origin; /api and /ws
+    // are proxied to the Express + WebSocket backend when running separately.
     proxy: {
       '/api': { target: apiTarget, changeOrigin: true },
       '/ws': { target: apiTarget, ws: true, changeOrigin: true },

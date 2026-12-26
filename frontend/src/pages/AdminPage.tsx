@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Activity,
@@ -9,9 +9,11 @@ import {
   FastForward,
   LayoutDashboard,
   MessagesSquare,
+  PencilLine,
   Play,
   Radio,
   RefreshCw,
+  Save,
   ShieldAlert,
   Square,
   Trash2,
@@ -20,15 +22,17 @@ import {
   UserCheck,
   Users,
   Wifi,
+  X,
 } from 'lucide-react'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
+import { Input, Textarea } from '../components/ui/Input'
 import { useCricketMatches } from '../hooks/useCricket'
 import { useNow } from '../hooks/useNow'
 import { useTitle } from '../hooks/useTitle'
 import { ApiError, api } from '../lib/api'
 import { categorizeMatches } from '../lib/match-sections'
-import type { AdminChatMessage, AdminOverview, AdminUser } from '../lib/types'
+import type { AdminChatMessage, AdminOverview, AdminUser, Role } from '../lib/types'
 import { cn, relativeTime } from '../lib/utils'
 import { useAuthStore } from '../store/auth'
 
@@ -125,6 +129,12 @@ export function AdminPage() {
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [chatMatchId, setChatMatchId] = useState('')
   const [chatFlaggedOnly, setChatFlaggedOnly] = useState(false)
+  const [editingUser, setEditingUser] = useState<AdminUser | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editTeam, setEditTeam] = useState('')
+  const [editCity, setEditCity] = useState('')
+  const [editBio, setEditBio] = useState('')
+  const [editRole, setEditRole] = useState<Role>('fan')
 
   // Live feed counts come straight from https://cricbuzzscrapper.onrender.com/api/matches/all.
   const { data: cricketData, isError: cricketError } = useCricketMatches()
@@ -181,6 +191,62 @@ export function AdminPage() {
     },
     onError: (error) => setFeedback({ tone: 'error', text: errorMessage(error, 'Could not update the account status.') }),
   })
+
+  const updateUserMutation = useMutation({
+    mutationFn: (input: {
+      userId: string
+      name: string
+      favoriteTeam: string
+      city: string
+      bio: string
+      role: Role
+    }) =>
+      api.admin.updateUser(input.userId, {
+        name: input.name,
+        favoriteTeam: input.favoriteTeam,
+        city: input.city,
+        bio: input.bio,
+        role: input.role,
+      }),
+    onSuccess: (result) => {
+      setEditingUser(null)
+      if (currentUser && result.user.id === currentUser.id) {
+        useAuthStore.getState().setUser({ ...currentUser, ...result.user })
+      }
+      setFeedback({
+        tone: 'ok',
+        text: result.synced
+          ? `Updated ${result.user.name} and synced to Supabase.`
+          : `Updated ${result.user.name}. Changes are live for the user and admin.`,
+      })
+      void queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin-chat'] })
+      void queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
+    },
+    onError: (error) => setFeedback({ tone: 'error', text: errorMessage(error, 'Could not update the user.') }),
+  })
+
+  function openUserEditor(user: AdminUser) {
+    setEditingUser(user)
+    setEditName(user.name)
+    setEditTeam(user.favoriteTeam ?? '')
+    setEditCity(user.city ?? '')
+    setEditBio(user.bio ?? '')
+    setEditRole(user.role)
+  }
+
+  function submitUserEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!editingUser) return
+    updateUserMutation.mutate({
+      userId: editingUser.id,
+      name: editName.trim(),
+      favoriteTeam: editTeam.trim(),
+      city: editCity.trim(),
+      bio: editBio.trim(),
+      role: editRole,
+    })
+  }
 
   const deleteMessageMutation = useMutation({
     mutationFn: (messageId: string) => api.admin.deleteChatMessage(messageId),
@@ -435,16 +501,141 @@ export function AdminPage() {
 
       {tab === 'users' ? (
         <section className="panel overflow-hidden" aria-label="User management">
-          <header className="flex items-center justify-between gap-3 px-5 py-3.5">
+          <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
             <div>
               <h2 className="font-display text-2xl font-bold uppercase tracking-wide">Users</h2>
-              <p className="text-xs text-muted">Activate or deactivate accounts. Deactivated fans cannot sign in, chat or predict.</p>
+              <p className="text-xs text-muted">View, edit, activate or deactivate accounts. Edits sync to each user&apos;s profile.</p>
             </div>
             <Button variant="outline" size="sm" onClick={() => void usersQuery.refetch()} loading={usersQuery.isFetching}>
               <RefreshCw className="size-4" aria-hidden="true" />
               Refresh
             </Button>
           </header>
+
+          {usersQuery.data?.storage ? (
+            <div
+              className={cn(
+                'flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-5 py-2.5 text-xs',
+                usersQuery.data.storage.provider === 'supabase'
+                  ? 'bg-primary/8 text-foreground'
+                  : 'bg-surface-2/60 text-muted',
+              )}
+            >
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <Database
+                  className={cn(
+                    'size-3.5 shrink-0',
+                    usersQuery.data.storage.provider === 'supabase' ? 'text-primary' : 'text-muted',
+                  )}
+                  aria-hidden="true"
+                />
+                {usersQuery.data.storage.provider === 'supabase'
+                  ? 'Synced with Supabase'
+                  : 'Supabase sync pending'}
+              </span>
+              <span className="text-muted">
+                {usersQuery.data.storage.provider === 'supabase' && usersQuery.data.storage.lastSyncedAt
+                  ? `Last sync ${relativeTime(usersQuery.data.storage.lastSyncedAt)}`
+                  : usersQuery.data.storage.lastError ?? usersQuery.data.storage.setupHint}
+              </span>
+            </div>
+          ) : null}
+
+          {editingUser ? (
+            <form
+              onSubmit={submitUserEdit}
+              className="grid gap-3 border-t border-primary/35 bg-primary/5 px-5 py-4 sm:grid-cols-2"
+              aria-label={`Edit ${editingUser.name}`}
+            >
+              <div className="flex items-center justify-between gap-2 sm:col-span-2">
+                <p className="text-sm font-semibold text-foreground">
+                  Editing <span className="text-primary">{editingUser.email}</span>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  aria-label="Close user editor"
+                  className="flex size-8 items-center justify-center rounded-lg border border-border bg-surface text-muted hover:text-foreground"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="admin-edit-name" className="text-xs font-semibold text-foreground">
+                  Display name
+                </label>
+                <Input
+                  id="admin-edit-name"
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  minLength={2}
+                  maxLength={40}
+                  required
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="admin-edit-role" className="text-xs font-semibold text-foreground">
+                  Role
+                </label>
+                <select
+                  id="admin-edit-role"
+                  value={editRole}
+                  onChange={(e) => setEditRole(e.target.value === 'admin' ? 'admin' : 'fan')}
+                  className="h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                >
+                  <option value="fan">Fan</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="admin-edit-team" className="text-xs font-semibold text-foreground">
+                  Favorite team
+                </label>
+                <Input
+                  id="admin-edit-team"
+                  value={editTeam}
+                  onChange={(e) => setEditTeam(e.target.value)}
+                  maxLength={40}
+                  placeholder="Optional"
+                />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="admin-edit-city" className="text-xs font-semibold text-foreground">
+                  City
+                </label>
+                <Input
+                  id="admin-edit-city"
+                  value={editCity}
+                  onChange={(e) => setEditCity(e.target.value)}
+                  maxLength={40}
+                  placeholder="Optional"
+                />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <label htmlFor="admin-edit-bio" className="text-xs font-semibold text-foreground">
+                  Bio
+                </label>
+                <Textarea
+                  id="admin-edit-bio"
+                  rows={2}
+                  value={editBio}
+                  onChange={(e) => setEditBio(e.target.value)}
+                  maxLength={160}
+                  placeholder="Optional short bio"
+                />
+              </div>
+              <div className="flex justify-end gap-2 sm:col-span-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => setEditingUser(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="sm" loading={updateUserMutation.isPending}>
+                  <Save className="size-4" aria-hidden="true" />
+                  Save user
+                </Button>
+              </div>
+            </form>
+          ) : null}
+
           {usersQuery.isLoading ? (
             <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">Loading users...</p>
           ) : usersQuery.isError ? (
@@ -455,11 +646,12 @@ export function AdminPage() {
             <p className="border-t border-border/70 px-5 py-6 text-sm text-muted">No users found.</p>
           ) : (
             <div className="overflow-x-auto border-t border-border/70">
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="w-full min-w-[780px] text-sm">
                 <thead>
                   <tr className="border-b border-border/70 text-left text-[11px] uppercase tracking-wider text-muted">
                     <th className="px-5 py-2.5 font-semibold">Name</th>
                     <th className="px-3 py-2.5 font-semibold">Email</th>
+                    <th className="px-3 py-2.5 font-semibold">Profile</th>
                     <th className="px-3 py-2.5 font-semibold">Role</th>
                     <th className="px-3 py-2.5 font-semibold">Status</th>
                     <th className="px-5 py-2.5 text-right font-semibold">Action</th>
@@ -469,6 +661,7 @@ export function AdminPage() {
                   {(usersQuery.data?.users ?? []).map((user: AdminUser) => {
                     const self = currentUser?.id === user.id
                     const pending = statusMutation.isPending && statusMutation.variables?.userId === user.id
+                    const profileLine = [user.favoriteTeam, user.city].filter(Boolean).join(' · ')
                     return (
                       <tr key={user.id} className="border-b border-border/40 last:border-0">
                         <td className="px-5 py-3 font-semibold">
@@ -476,6 +669,9 @@ export function AdminPage() {
                           {self ? <span className="ml-2 text-[11px] font-normal text-muted">(you)</span> : null}
                         </td>
                         <td className="px-3 py-3 text-xs text-muted">{user.email}</td>
+                        <td className="px-3 py-3 text-xs text-muted">
+                          {profileLine || <span className="text-muted/60">—</span>}
+                        </td>
                         <td className="px-3 py-3">
                           <Badge tone={user.role === 'admin' ? 'accent' : 'outline'}>{user.role.toUpperCase()}</Badge>
                         </td>
@@ -483,26 +679,32 @@ export function AdminPage() {
                           <StatusBadge ok={user.active} okLabel="ACTIVE" badLabel="DISABLED" />
                         </td>
                         <td className="px-5 py-3 text-right">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            loading={pending}
-                            disabled={self && user.active}
-                            title={self && user.active ? 'You cannot deactivate your own admin account.' : undefined}
-                            onClick={() => statusMutation.mutate({ userId: user.id, active: !user.active })}
-                          >
-                            {user.active ? (
-                              <>
-                                <Ban className="size-3.5" aria-hidden="true" />
-                                Deactivate
-                              </>
-                            ) : (
-                              <>
-                                <UserCheck className="size-3.5" aria-hidden="true" />
-                                Activate
-                              </>
-                            )}
-                          </Button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button variant="outline" size="sm" onClick={() => openUserEditor(user)}>
+                              <PencilLine className="size-3.5" aria-hidden="true" />
+                              Edit
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              loading={pending}
+                              disabled={self && user.active}
+                              title={self && user.active ? 'You cannot deactivate your own admin account.' : undefined}
+                              onClick={() => statusMutation.mutate({ userId: user.id, active: !user.active })}
+                            >
+                              {user.active ? (
+                                <>
+                                  <Ban className="size-3.5" aria-hidden="true" />
+                                  Deactivate
+                                </>
+                              ) : (
+                                <>
+                                  <UserCheck className="size-3.5" aria-hidden="true" />
+                                  Activate
+                                </>
+                              )}
+                            </Button>
+                          </div>
                         </td>
                       </tr>
                     )

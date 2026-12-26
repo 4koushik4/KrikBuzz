@@ -5,22 +5,22 @@ type Variant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
 type Size = 'sm' | 'md' | 'lg'
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-primary text-primary-foreground hover:bg-primary/90',
-  secondary: 'bg-surface-2 text-foreground hover:bg-border',
-  outline: 'border border-border bg-transparent text-foreground hover:border-primary/60 hover:text-primary',
-  ghost: 'bg-transparent text-muted hover:text-foreground',
-  danger: 'bg-danger text-background hover:bg-danger/90',
+  primary: 'bg-primary text-primary-foreground neon-shadow hover:brightness-95 active:scale-[0.98]',
+  secondary: 'bg-surface-2 text-foreground hover:bg-border/70',
+  outline: 'border border-border bg-surface text-foreground hover:border-primary hover:text-primary',
+  ghost: 'bg-transparent text-muted hover:bg-surface-2 hover:text-foreground',
+  danger: 'bg-danger text-white hover:bg-danger/90',
 }
 
 const SIZES: Record<Size, string> = {
-  sm: 'h-9 px-4 text-sm',
-  md: 'h-11 px-5 text-sm',
-  lg: 'h-12 px-6 text-base',
+  sm: 'min-h-10 sm:min-h-9 px-3.5 text-sm',
+  md: 'min-h-11 px-5 text-sm',
+  lg: 'min-h-12 px-6 text-base',
 }
 
 export function buttonStyles(variant: Variant = 'primary', size: Size = 'md', className?: string) {
   return cn(
-    'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+    'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl font-semibold transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50',
     VARIANTS[variant],
     SIZES[size],
     className,

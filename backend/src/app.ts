@@ -1,3 +1,6 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import cors from 'cors'
 import express from 'express'
 import { getAiStatus } from './ai/provider'
@@ -8,7 +11,11 @@ import { requestLogger } from './middleware/requestLogger'
 import { busConfig, getBusMode } from './realtime/bus'
 import adminRoutes from './routes/admin.routes'
 import authRoutes from './routes/auth.routes'
+import cricketRoutes from './routes/cricket.routes'
 import matchRoutes from './routes/match.routes'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const frontendDist = path.resolve(here, '../../frontend/dist')
 
 export function createApp() {
   const app = express()
@@ -55,8 +62,19 @@ export function createApp() {
 
   app.use('/api', rateLimit({ name: 'api', windowMs: env.RATE_LIMIT_WINDOW_MS, max: env.RATE_LIMIT_MAX }))
   app.use('/api/auth', authRoutes)
+  app.use('/api/cricket', cricketRoutes)
   app.use('/api/matches', matchRoutes)
   app.use('/api/admin', adminRoutes)
+
+  if (fs.existsSync(path.join(frontendDist, 'index.html'))) {
+    app.use(express.static(frontendDist))
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api') || req.path.startsWith('/ws')) {
+        return next()
+      }
+      return res.sendFile(path.join(frontendDist, 'index.html'))
+    })
+  }
 
   app.use(notFoundHandler)
   app.use(errorHandler)

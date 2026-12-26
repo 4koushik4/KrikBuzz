@@ -2,24 +2,33 @@
   "name": "krikbuzz-live",
   "version": "1.0.0",
   "private": true,
-  "packageManager": "pnpm@12.3.4",
   "description": "Krikbuzz Live - real-time cricket match centre with AI commentary, predictions, leaderboard and fan chat",
   "scripts": {
-    "dev": "pnpm --parallel --filter backend --filter frontend dev",
-    "dev:backend": "pnpm --filter backend dev",
-    "dev:frontend": "pnpm --filter frontend dev",
-    "build": "pnpm --filter backend typecheck && pnpm --filter frontend build",
-    "test": "pnpm --filter backend test && pnpm --filter frontend test",
-    "test:backend": "pnpm --filter backend test",
-    "test:frontend": "pnpm --filter frontend test",
+    "dev": "npm run build --workspace=frontend && npm run start --workspace=backend",
+    "start": "npm run start --workspace=backend",
+    "dev:backend": "npm run dev --workspace=backend",
+    "dev:frontend": "npm run dev --workspace=frontend",
+    "build": "npm run typecheck --workspace=backend && npm run build --workspace=frontend",
+    "build:frontend": "npm run build --workspace=frontend",
+    "test": "npm run test --workspace=backend && npm run test --workspace=frontend",
+    "test:backend": "npm run test --workspace=backend",
+    "test:frontend": "npm run test --workspace=frontend",
     "test:scraper": "cd cricbuzz-data-service && ${PYTHON:-python3} -m pytest",
     "dev:scraper": "cd cricbuzz-data-service && uvicorn app.main:app --host 0.0.0.0 --port 8000",
-    "test:load": "pnpm --filter backend test:load",
-    "ws:smoke": "pnpm --filter backend ws:smoke",
-    "db:generate": "pnpm --filter backend db:generate",
-    "db:migrate": "pnpm --filter backend db:migrate",
-    "db:migrate:dev": "pnpm --filter backend db:migrate:dev",
-    "db:seed": "pnpm --filter backend db:seed",
-    "test:redis": "pnpm --filter backend exec vitest run tests/integration/redis-bus.test.ts"
+    "test:load": "npm run test:load --workspace=backend",
+    "ws:smoke": "npm run ws:smoke --workspace=backend",
+    "db:generate": "npm run db:generate --workspace=backend",
+    "db:migrate": "npm run db:migrate --workspace=backend",
+    "db:migrate:dev": "npm run db:migrate:dev --workspace=backend",
+    "db:seed": "npm run db:seed --workspace=backend",
+    "test:redis": "npx --workspace=backend vitest run tests/integration/redis-bus.test.ts"
+  },
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "dependencies": {
+    "@types/three": "^0.188.0",
+    "three": "^0.188.0"
   }
 }

@@ -7,6 +7,7 @@ import {
   setMatchVisibility,
   setUserStatus,
   syncNow,
+  updateUser,
   updateUserRole,
 } from '../controllers/admin.controller'
 import { requireAdmin, requireAuth } from '../middleware/auth'
@@ -28,6 +29,7 @@ router.get('/overview', overview)
 router.post('/sync', syncLimiter, syncNow)
 router.patch('/matches/:matchId/visibility', setMatchVisibility)
 router.get('/users', listUsers)
+router.patch('/users/:userId', updateUser)
 router.patch('/users/:userId/role', updateUserRole)
 router.patch('/users/:userId/status', setUserStatus)
 router.get('/chat', listChatMessages)

@@ -14,6 +14,12 @@ import {
   ProviderSyncBusyError,
   runProviderSync,
 } from '../services/provider/sync.service'
+import {
+  buildPublicProfile,
+  getUserStorageStatus,
+  setProfileMeta,
+  syncUserToSupabase,
+} from '../services/userStorage.service'
 import { demoSimulator } from '../simulator/simulator'
 import { recentSystemErrors } from '../utils/errorLog'
 import { AppError, notFound } from '../utils/errors'
@@ -211,7 +217,7 @@ export async function setMatchVisibility(req: Request, res: Response) {
   res.json({ match: updated })
 }
 
-/** GET /api/admin/users?search= - user management list. */
+/** GET /api/admin/users?search= - user management list with profile info & storage status. */
 export async function listUsers(req: Request, res: Response) {
   const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : ''
   const users = await prisma.user.findMany({
@@ -237,15 +243,100 @@ export async function listUsers(req: Request, res: Response) {
   })
   res.json({
     users: users.map((user) => ({
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      active: user.active,
-      createdAt: user.createdAt.toISOString(),
+      ...buildPublicProfile(user),
       predictions: user._count.predictions,
       chatMessages: user._count.chatMessages,
     })),
+    storage: getUserStorageStatus(),
+  })
+}
+
+const adminUpdateUserSchema = z.object({
+  name: z
+    .string()
+    .max(40)
+    .transform((v) => v.trim())
+    .pipe(z.string().min(2).max(40))
+    .optional(),
+  favoriteTeam: z
+    .string()
+    .max(40)
+    .transform((v) => v.replace(/[\u0000-\u001F\u007F]/g, '').trim())
+    .optional(),
+  city: z
+    .string()
+    .max(40)
+    .transform((v) => v.replace(/[\u0000-\u001F\u007F]/g, '').trim())
+    .optional(),
+  bio: z
+    .string()
+    .max(160)
+    .transform((v) => v.replace(/[\u0000-\u001F\u007F]/g, '').trim())
+    .optional(),
+  role: z.enum(['fan', 'admin']).optional(),
+  active: z.boolean().optional(),
+})
+
+/** PATCH /api/admin/users/:userId - update a user's stored profile, role, or status. */
+export async function updateUser(req: Request, res: Response) {
+  const patch = adminUpdateUserSchema.parse(req.body)
+  const id = String(req.params.userId)
+  const user = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, name: true, email: true, role: true, active: true, createdAt: true },
+  })
+  if (!user) throw notFound('User not found')
+
+  if (patch.role === 'fan' && user.role === 'admin') {
+    const otherAdmins = await prisma.user.count({ where: { role: 'admin', id: { not: id } } })
+    if (otherAdmins === 0) {
+      throw new AppError(409, 'LAST_ADMIN', 'At least one admin must remain on the platform.')
+    }
+  }
+
+  if (patch.active === false) {
+    if (req.user?.id === id) {
+      throw new AppError(400, 'SELF_DEACTIVATION', 'You cannot deactivate your own admin account.')
+    }
+    if ((patch.role ?? user.role) === 'admin') {
+      const otherActiveAdmins = await prisma.user.count({
+        where: { role: 'admin', active: true, id: { not: id } },
+      })
+      if (otherActiveAdmins === 0) {
+        throw new AppError(409, 'LAST_ADMIN', 'At least one active admin must remain on the platform.')
+      }
+    }
+  }
+
+  const dbData: { name?: string; role?: 'fan' | 'admin'; active?: boolean } = {}
+  if (patch.name !== undefined) dbData.name = patch.name
+  if (patch.role !== undefined) dbData.role = patch.role
+  if (patch.active !== undefined) dbData.active = patch.active
+
+  const updated =
+    Object.keys(dbData).length > 0
+      ? await prisma.user.update({
+          where: { id },
+          data: dbData,
+          select: { id: true, name: true, email: true, role: true, active: true, createdAt: true },
+        })
+      : user
+
+  setProfileMeta(
+    id,
+    {
+      favoriteTeam: patch.favoriteTeam,
+      city: patch.city,
+      bio: patch.bio,
+    },
+    updated.createdAt,
+  )
+
+  const synced = await syncUserToSupabase(id)
+  res.json({
+    user: buildPublicProfile(updated),
+    synced,
+    storage: getUserStorageStatus(),
   })
 }
 
@@ -270,7 +361,9 @@ export async function updateUserRole(req: Request, res: Response) {
     data: { role },
     select: { id: true, name: true, email: true, role: true, active: true, createdAt: true },
   })
-  res.json({ user: { ...updated, createdAt: updated.createdAt.toISOString() } })
+  setProfileMeta(id, {}, updated.createdAt)
+  void syncUserToSupabase(id)
+  res.json({ user: buildPublicProfile(updated) })
 }
 
 const statusSchema = z.object({ active: z.boolean() })
@@ -301,7 +394,9 @@ export async function setUserStatus(req: Request, res: Response) {
     data: { active },
     select: { id: true, name: true, email: true, role: true, active: true, createdAt: true },
   })
-  res.json({ user: { ...updated, createdAt: updated.createdAt.toISOString() } })
+  setProfileMeta(id, {}, updated.createdAt)
+  void syncUserToSupabase(id)
+  res.json({ user: buildPublicProfile(updated) })
 }
 
 const chatQuerySchema = z.object({

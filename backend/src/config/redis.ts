@@ -1,47 +1,32 @@
-import Redis from 'ioredis'
-import { env } from './env'
-import { logger } from '../utils/logger'
+// In-memory stub replacing ioredis when running without an external Redis server.
+// Rate limiting and the realtime event bus automatically fall back to local mode.
 
-let commandClient: Redis | null = null
+export interface RedisStub {
+  get: (key: string) => Promise<string | null>
+  set: (key: string, value: string) => Promise<'OK'>
+  del: (key: string) => Promise<number>
+  incr: (key: string) => Promise<number>
+  pexpire: (key: string, ms: number) => Promise<number>
+  pttl: (key: string) => Promise<number>
+  publish: (channel: string, message: string) => Promise<number>
+  subscribe: (channel: string) => Promise<number>
+  on: (event: string, listener: (channel: string, payload: string) => void) => void
+  quit: () => Promise<'OK'>
+  disconnect: () => void
+}
 
 export function hasRedis(): boolean {
-  return Boolean(env.REDIS_URL)
+  return false
 }
 
-/**
- * Shared Redis connection for rate limiting and publishing.
- * Returns null when REDIS_URL is not configured; callers fall back to
- * single-process behavior so local development needs no Redis.
- */
-export function getRedis(): Redis | null {
-  if (!env.REDIS_URL) return null
-  if (!commandClient) {
-    commandClient = new Redis(env.REDIS_URL, {
-      maxRetriesPerRequest: 2,
-      connectTimeout: 5000,
-      lazyConnect: false,
-      retryStrategy: (attempt) => Math.min(attempt * 500, 5000),
-    })
-    commandClient.on('error', (error) => logger.warn('redis', 'command connection error', { error: error.message }))
-  }
-  return commandClient
+export function getRedis(): RedisStub | null {
+  return null
 }
 
-/** Dedicated subscriber connection: a client in subscriber mode cannot run commands. */
-export function createRedisSubscriber(): Redis | null {
-  if (!env.REDIS_URL) return null
-  const subscriber = new Redis(env.REDIS_URL, {
-    maxRetriesPerRequest: null,
-    connectTimeout: 5000,
-    retryStrategy: (attempt) => Math.min(attempt * 500, 5000),
-  })
-  subscriber.on('error', (error) => logger.warn('redis', 'subscriber connection error', { error: error.message }))
-  return subscriber
+export function createRedisSubscriber(): RedisStub | null {
+  return null
 }
 
 export async function closeRedis(): Promise<void> {
-  if (commandClient) {
-    await commandClient.quit().catch(() => commandClient?.disconnect())
-    commandClient = null
-  }
+  // No external Redis connection to close in local mode.
 }

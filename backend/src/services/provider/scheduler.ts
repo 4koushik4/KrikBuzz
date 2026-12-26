@@ -1,7 +1,7 @@
 import { env } from '../../config/env'
 import { prisma } from '../../config/prisma'
 import { logger } from '../../utils/logger'
-import { fetchCricbuzzHealth, fetchCricbuzzSyncStatus, isProviderConfigured } from './cricbuzz.client'
+import { fetchCricbuzzHealth, fetchCricbuzzSyncStatus, isProviderConfigured, ProviderError } from './cricbuzz.client'
 import { getProviderStatusRow, getProviderStatusView, runProviderSync } from './sync.service'
 
 export interface ScraperProbe {
@@ -51,6 +51,7 @@ const PROBE_TTL_MS = 5_000
 
 let timer: NodeJS.Timeout | null = null
 let active = false
+let authPaused = false
 let scheduledDelayMs: number | null = null
 let nextAutoSyncAt: number | null = null
 let probeCache: { at: number; value: ScraperProbe } | null = null
@@ -136,7 +137,7 @@ async function countLiveProviderMatches(): Promise<number> {
 }
 
 async function scheduleNext(): Promise<void> {
-  if (!active) return
+  if (!active || authPaused) return
   const [row, liveCount] = await Promise.all([getProviderStatusRow(), countLiveProviderMatches()])
   let delay = computeAutoSyncDelay({ liveCount })
   // First run after boot should populate matches promptly rather than wait a full idle interval.
@@ -152,13 +153,22 @@ async function tick(): Promise<void> {
   nextAutoSyncAt = null
   try {
     await runProviderSync('auto')
+    authPaused = false
   } catch (error) {
+    if (error instanceof ProviderError && (error.code === 'UNAUTHORIZED' || error.code === 'NOT_CONFIGURED')) {
+      authPaused = true
+      scheduledDelayMs = null
+      logger.info('provider', 'Automatic Cricbuzz sync paused (credentials rejected or missing)')
+      return
+    }
     logger.warn('provider', 'Automatic Cricbuzz sync failed', { error: (error as Error).message })
   } finally {
     invalidateScraperProbe()
-    await scheduleNext().catch((error) => {
-      logger.error('provider', 'Failed to schedule next sync', { error: (error as Error).message })
-    })
+    if (!authPaused) {
+      await scheduleNext().catch((error) => {
+        logger.error('provider', 'Failed to schedule next sync', { error: (error as Error).message })
+      })
+    }
   }
 }
 
@@ -178,6 +188,7 @@ export function startProviderScheduler(): boolean {
 
 export function stopProviderScheduler(): void {
   active = false
+  authPaused = false
   if (timer) clearTimeout(timer)
   timer = null
   nextAutoSyncAt = null
@@ -187,6 +198,7 @@ export function stopProviderScheduler(): void {
 /** Recompute the next automatic run (called after a manual sync so cadence stays consistent). */
 export function rescheduleProviderSync(): void {
   invalidateScraperProbe()
+  authPaused = false
   if (!active) return
   if (timer) clearTimeout(timer)
   timer = null

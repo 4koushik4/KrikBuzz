@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   ChatMessage,
+  ChatReactionSummary,
   ConnectionStatus,
   InningsSummary,
   LeaderboardEntry,
@@ -48,6 +49,7 @@ interface LiveState {
   applyCycleStarted: (cycle: number) => void
   setChats: (messages: ChatMessage[]) => void
   addChat: (message: ChatMessage) => void
+  updateChatReactions: (messageId: string, reactions: ChatReactionSummary[]) => void
 }
 
 function patchBall(ball: SerializedBall, patches: Record<number, { commentary: string; source: string }>): SerializedBall {
@@ -167,4 +169,11 @@ export const useLiveStore = create<LiveState>((set) => ({
         ? state
         : { chats: [...state.chats, message].slice(-120) },
     ),
+
+  updateChatReactions: (messageId, reactions) =>
+    set((state) => ({
+      chats: state.chats.map((message) =>
+        message.id === messageId ? { ...message, reactions } : message,
+      ),
+    })),
 }))

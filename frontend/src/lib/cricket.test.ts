@@ -38,6 +38,38 @@ describe('parseMatchTitle', () => {
     })
   })
 
+  it('parses compact bullet-formatted result titles with venues and scores', () => {
+    expect(
+      parseMatchTitle(
+        '2nd T20I • Cuttack, Barabati Stadium India IND 191-8 (20) Sri Lanka SL 161-7 (20) India won by 30 runs',
+      ),
+    ).toMatchObject({
+      descriptor: '2nd T20I',
+      teamA: 'India',
+      teamAShort: 'IND',
+      scoreA: '191-8 (20)',
+      teamB: 'Sri Lanka',
+      teamBShort: 'SL',
+      scoreB: '161-7 (20)',
+      statusText: 'India won by 30 runs',
+    })
+
+    expect(
+      parseMatchTitle(
+        '2nd Test • Adelaide, Adelaide Oval New Zealand NZ 384 & 329-8 d Australia AUS 363 & 273 New Zealand won by 77 runs',
+      ),
+    ).toMatchObject({
+      descriptor: '2nd Test',
+      teamA: 'New Zealand',
+      teamAShort: 'NZ',
+      scoreA: '384 & 329-8 d',
+      teamB: 'Australia',
+      teamBShort: 'AUS',
+      scoreB: '363 & 273',
+      statusText: 'New Zealand won by 77 runs',
+    })
+  })
+
   it('falls back safely for empty titles', () => {
     expect(parseMatchTitle('')).toEqual({ teamA: 'Team 1', teamB: 'Team 2', statusText: null, descriptor: null })
   })

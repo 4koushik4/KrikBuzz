@@ -7,6 +7,8 @@ import type {
   AskResponse,
   AuthResponse,
   ChatMessage,
+  ChatReactionKey,
+  ChatReactionSummary,
   LeaderboardEntry,
   MatchesResponse,
   Prediction,
@@ -16,6 +18,7 @@ import type {
   Role,
   SerializedBall,
   User,
+  UserStorageStatus,
 } from './types'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
@@ -84,6 +87,8 @@ export const api = {
   login: (body: { email: string; password: string }) =>
     request<AuthResponse>('/api/auth/login', { method: 'POST', body }),
   me: () => request<{ user: User }>('/api/auth/me'),
+  updateMe: (body: { name?: string; favoriteTeam?: string; city?: string; bio?: string }) =>
+    request<{ user: User; synced: boolean }>('/api/auth/me', { method: 'PATCH', body }),
 
   matches: () => request<MatchesResponse>('/api/matches'),
   match: (matchId: string, signal?: AbortSignal) =>
@@ -106,6 +111,16 @@ export const api = {
   chatHistory: (matchId: string) => request<{ messages: ChatMessage[] }>(`/api/matches/${matchId}/chat`),
   sendChat: (matchId: string, text: string) =>
     request<{ message: ChatMessage }>(`/api/matches/${matchId}/chat`, { method: 'POST', body: { text } }),
+  toggleReaction: (matchId: string, messageId: string, reaction: ChatReactionKey) =>
+    request<{ messageId: string; reactions: ChatReactionSummary[] }>(
+      `/api/matches/${encodeURIComponent(matchId)}/chat/${encodeURIComponent(messageId)}/reactions`,
+      { method: 'POST', body: { reaction } },
+    ),
+  sendChatBurst: (matchId: string, emoji: string, label: string, id?: string) =>
+    request<{ ok: boolean; burst: { id: string; emoji: string; label: string; at: string } }>(
+      `/api/matches/${encodeURIComponent(matchId)}/chat/burst`,
+      { method: 'POST', body: id ? { emoji, label, id } : { emoji, label } },
+    ),
 
   ask: (matchId: string, question: string, liveContext?: unknown) =>
     request<AskResponse>(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
@@ -138,7 +153,24 @@ export const api = {
         body: { visible },
       }),
     users: (search = '') =>
-      request<{ users: AdminUser[] }>(`/api/admin/users${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+      request<{ users: AdminUser[]; storage?: UserStorageStatus }>(
+        `/api/admin/users${search ? `?search=${encodeURIComponent(search)}` : ''}`,
+      ),
+    updateUser: (
+      userId: string,
+      body: {
+        name?: string
+        favoriteTeam?: string
+        city?: string
+        bio?: string
+        role?: Role
+        active?: boolean
+      },
+    ) =>
+      request<{ user: AdminUser; synced: boolean; storage?: UserStorageStatus }>(
+        `/api/admin/users/${encodeURIComponent(userId)}`,
+        { method: 'PATCH', body },
+      ),
     setUserRole: (userId: string, role: Role) =>
       request<{ user: Pick<AdminUser, 'id' | 'name' | 'email' | 'role' | 'createdAt'> }>(
         `/api/admin/users/${encodeURIComponent(userId)}/role`,

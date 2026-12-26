@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import dotenv from 'dotenv'
@@ -7,8 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const backendRoot = path.resolve(here, '../..')
 const projectRoot = path.resolve(backendRoot, '..')
 
-// v0 writes project env vars (DATABASE_URL, VERCEL_OIDC_TOKEN, ...) to the workspace root.
-// backend/.env holds local-only secrets (JWT_SECRET, demo passwords) and is gitignored.
+dotenv.config({ path: path.join(projectRoot, '.env'), quiet: true })
 dotenv.config({ path: path.join(projectRoot, '.env.development.local'), quiet: true })
 dotenv.config({ path: path.join(backendRoot, '.env'), quiet: true })
 
@@ -20,10 +20,13 @@ const boolFromEnv = (fallback: boolean) =>
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  PORT: z.coerce.number().int().positive().default(4000),
-  JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters long'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  JWT_SECRET: z
+    .string()
+    .min(16, 'JWT_SECRET must be at least 16 characters long')
+    .default(() => randomBytes(32).toString('hex')),
   JWT_EXPIRES_IN: z.string().default('7d'),
-  CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:5173'),
   REDIS_URL: z.string().optional(),
   ADMIN_EMAIL: z.string().default('admin@krikbuzz.test'),
   ADMIN_PASSWORD: z.string().default('AdminPass123!'),
@@ -48,6 +51,9 @@ const envSchema = z.object({
   RATE_LIMIT_MAX: z.coerce.number().int().default(6000),
   CHAT_WINDOW_MS: z.coerce.number().int().default(10_000),
   CHAT_MAX_MESSAGES: z.coerce.number().int().default(5),
+  SUPABASE_URL: z.string().url().optional(),
+  SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
 })
 
 const parsed = envSchema.safeParse(process.env)

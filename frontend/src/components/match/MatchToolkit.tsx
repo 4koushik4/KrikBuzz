@@ -148,7 +148,7 @@ export function MatchFeatureTabs({ matchId, active }: { matchId: string; active?
   return (
     <nav
       aria-label="Match options"
-      className="panel flex gap-1 overflow-x-auto p-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="flex flex-nowrap gap-1 overflow-x-auto rounded-xl border border-border bg-surface-2/80 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {MATCH_FEATURES.map((feature) => {
         const Icon = feature.icon
@@ -159,8 +159,8 @@ export function MatchFeatureTabs({ matchId, active }: { matchId: string; active?
             to={matchFeaturePath(matchId, feature.slug)}
             aria-current={current ? 'page' : undefined}
             className={cn(
-              'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-[13px] font-semibold transition-colors',
-              current ? 'bg-primary text-primary-foreground' : 'text-muted hover:bg-surface-2 hover:text-foreground',
+              'inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-sm font-semibold transition-all sm:min-h-9',
+              current ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted hover:bg-surface hover:text-foreground',
             )}
           >
             <Icon className="size-4" aria-hidden="true" />

@@ -9,7 +9,16 @@ export function initials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
 }
 
-const AVATAR_TONES = ['bg-primary text-primary-foreground', 'bg-accent text-accent-foreground', 'bg-surface-2 text-foreground']
+const AVATAR_TONES = [
+  'bg-emerald-500 text-white ring-2 ring-emerald-200',
+  'bg-sky-500 text-white ring-2 ring-sky-200',
+  'bg-amber-500 text-white ring-2 ring-amber-200',
+  'bg-rose-500 text-white ring-2 ring-rose-200',
+  'bg-violet-500 text-white ring-2 ring-violet-200',
+  'bg-teal-600 text-white ring-2 ring-teal-200',
+  'bg-indigo-500 text-white ring-2 ring-indigo-200',
+  'bg-lime-600 text-white ring-2 ring-lime-200',
+]
 
 /** Stable tone per fan name so the same fan keeps the same avatar colour. */
 export function avatarTone(name: string): string {

@@ -101,6 +101,10 @@ export function useLiveMatch(matchId = DEMO_MATCH_ID) {
         case 'chat':
           live.addChat(event.message)
           break
+        case 'chat_reaction':
+          live.updateChatReactions(event.messageId, event.reactions)
+          break
+        case 'chat_burst':
         case 'snapshot_updated':
         case 'hello':
         case 'pong':

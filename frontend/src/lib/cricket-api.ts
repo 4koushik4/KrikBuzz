@@ -128,6 +128,9 @@ export interface CricketMatchUI {
   innings: CricketInnings[]
   momentum: CricketMomentumPoint[]
   commentary: CricketCommentaryItem[]
+  /** True when the upstream scraper could not return full detail yet and a clean preview is shown. */
+  isFallback?: boolean
+  matchStartTimestamp?: number | null
 }
 
 export type CricketApiErrorKind = 'network' | 'timeout' | 'server' | 'not-found' | 'http' | 'invalid'
@@ -143,8 +146,8 @@ export class CricketApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = 'https://cricbuzzscrapper.onrender.com'
-const REQUEST_TIMEOUT_MS = 60_000
+const DEFAULT_BASE_URL = '/api/cricket'
+const REQUEST_TIMEOUT_MS = 30_000
 
 interface ProcessLike {
   env?: Record<string, string | undefined>
@@ -154,8 +157,8 @@ function resolveBaseUrl(): string {
   const viteEnv = import.meta.env as Record<string, string | undefined>
   const nodeProcess = (globalThis as { process?: ProcessLike }).process
   const configured =
-    viteEnv.NEXT_PUBLIC_API_BASE_URL ??
     viteEnv.VITE_CRICKET_API_BASE_URL ??
+    viteEnv.NEXT_PUBLIC_API_BASE_URL ??
     nodeProcess?.env?.NEXT_PUBLIC_API_BASE_URL
   return (configured?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '')
 }
@@ -432,6 +435,8 @@ function normalizeMatchUI(raw: Record<string, unknown>, fallbackId: string): Cri
     innings: asArray(raw.innings).map((entry, index) => normalizeInnings(entry, index)),
     momentum: normalizeMomentum(raw.momentum),
     commentary: normalizeCommentary(raw.commentary),
+    isFallback: raw._fallback === true,
+    matchStartTimestamp: asNullableNumber(raw.match_start_timestamp),
   }
 }
 

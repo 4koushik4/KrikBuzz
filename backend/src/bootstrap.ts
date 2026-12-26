@@ -7,6 +7,7 @@ import { recoverPendingCommentary } from './jobs/commentaryQueue'
 import { closeBus, initBus } from './realtime/bus'
 import { attachRealtimeHub, deliverLocal } from './realtime/hub'
 import { startProviderScheduler, stopProviderScheduler } from './services/provider/scheduler'
+import { hydrateUsersFromSupabase } from './services/userStorage.service'
 import { demoSimulator } from './simulator/simulator'
 import { logger } from './utils/logger'
 
@@ -22,6 +23,10 @@ export async function startServer(options: StartServerOptions = {}) {
   const server = http.createServer(app)
   const hub = attachRealtimeHub(server)
   const busMode = await initBus((envelope) => deliverLocal(envelope.matchId, envelope.event))
+  const hydratedUsers = await hydrateUsersFromSupabase().catch((error) => {
+    logger.warn('supabase', 'Initial user hydration failed', { error: (error as Error).message })
+    return 0
+  })
 
   const runSimulator = options.simulator ?? env.SIMULATOR_ENABLED
   if (runSimulator) demoSimulator.start()
@@ -47,6 +52,7 @@ export async function startServer(options: StartServerOptions = {}) {
     simulator: runSimulator,
     providerSync,
     recoveredCommentary: recovered,
+    hydratedUsers,
     nodeEnv: env.NODE_ENV,
   })
 

@@ -5,6 +5,13 @@ export interface User {
   email: string
   name: string
   role: Role
+  active?: boolean
+  favoriteTeam?: string
+  city?: string
+  bio?: string
+  createdAt?: string
+  updatedAt?: string
+  lastSeenAt?: string | null
 }
 
 export interface AuthResponse {
@@ -481,13 +488,28 @@ export interface AdminOverview {
   serverTime: string
 }
 
+export interface UserStorageStatus {
+  provider: 'supabase' | 'memory'
+  configured: boolean
+  hasServiceKey: boolean
+  tableReady: boolean
+  lastSyncedAt: string | null
+  lastError: string | null
+  setupHint: string | null
+}
+
 export interface AdminUser {
   id: string
   name: string
   email: string
   role: Role
   active: boolean
+  favoriteTeam?: string
+  city?: string
+  bio?: string
   createdAt: string
+  updatedAt?: string
+  lastSeenAt?: string | null
   predictions: number
   chatMessages: number
 }
@@ -515,12 +537,21 @@ export interface LeaderboardEntry {
   predictionCount: number
 }
 
+export type ChatReactionKey = 'fire' | 'clap' | 'six' | 'four' | 'wicket' | 'laugh'
+
+export interface ChatReactionSummary {
+  key: ChatReactionKey
+  count: number
+  userIds: string[]
+}
+
 export interface ChatMessage {
   id: string
   userId: string
   name: string
   text: string
   createdAt: string
+  reactions?: ChatReactionSummary[]
 }
 
 export interface Prediction {
@@ -563,6 +594,8 @@ export type WsEvent =
   | { type: 'innings_summary'; summary: InningsSummary }
   | { type: 'cycle_started'; cycle: number; startedAt: string }
   | { type: 'chat'; message: ChatMessage }
+  | { type: 'chat_reaction'; messageId: string; reactions: ChatReactionSummary[] }
+  | { type: 'chat_burst'; id: string; emoji: string; label: string; at: string }
   | { type: 'snapshot_updated'; matchId: string; state: string; statusText: string; scoreline: string; at: string }
   | { type: 'pong'; time: string }
 

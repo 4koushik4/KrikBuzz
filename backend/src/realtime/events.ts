@@ -1,4 +1,4 @@
-import type { SerializedBall, SerializedChatMessage } from '../utils/serializers'
+import type { ChatReactionSummary, SerializedBall, SerializedChatMessage } from '../utils/serializers'
 import type { PredictionBucket } from '../services/cricket'
 
 export interface LeaderboardEntry {
@@ -37,6 +37,8 @@ export type WsEvent =
   | { type: 'innings_summary'; summary: InningsSummaryPayload }
   | { type: 'cycle_started'; cycle: number; startedAt: string }
   | { type: 'chat'; message: SerializedChatMessage }
+  | { type: 'chat_reaction'; messageId: string; reactions: ChatReactionSummary[] }
+  | { type: 'chat_burst'; id: string; emoji: string; label: string; at: string }
   // Provider-synced matches have no ball stream; clients refetch their snapshot when this arrives.
   | { type: 'snapshot_updated'; matchId: string; state: string; statusText: string; scoreline: string; at: string }
   | { type: 'pong'; time: string }
