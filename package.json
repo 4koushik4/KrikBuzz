@@ -2,6 +2,7 @@
   "name": "krikbuzz-live",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@10.34.10",
   "description": "Krikbuzz Live - real-time cricket match centre with AI commentary, predictions, leaderboard and fan chat",
   "scripts": {
     "dev": "npm run build --workspace=frontend && npm run start --workspace=backend",

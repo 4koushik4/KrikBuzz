@@ -6,7 +6,7 @@ services:
     runtime: node
     plan: free
     region: oregon
-    buildCommand: corepack pnpm install --frozen-lockfile && corepack pnpm --filter backend db:generate && corepack pnpm --filter backend db:migrate
+    buildCommand: corepack pnpm install --no-frozen-lockfile && corepack pnpm --filter backend db:generate && corepack pnpm --filter backend db:migrate
     startCommand: corepack pnpm --filter backend start
     healthCheckPath: /api/health
     autoDeploy: true

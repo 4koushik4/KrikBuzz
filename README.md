@@ -175,7 +175,7 @@ Vite bakes `VITE_*` values at build time — redeploy after changing them. `VITE
 - **Database:** create PostgreSQL, then use pooled URL for `DATABASE_URL` and direct URL for `DATABASE_URL_UNPOOLED`.
 - **Render blueprint (`render.yaml`):** creates `krikbuzz-backend` (Node) and optional `krikbuzz-cricbuzz-data` (Python). Health check path is `/api/health`. Use `corepack pnpm ...` commands (not `corepack enable`) on Render's read-only `/usr/bin`.
 - **After the first backend deploy:** verify `GET /api/health` → `{"status":"ok"}`, then run `corepack pnpm --filter backend db:seed` in Render Shell to create/refresh the admin account.
-- **Vercel:** Root Directory `frontend`, framework Vite, install/build configured in `frontend/vercel.json` (`npm install --no-audit --no-fund --no-workspaces` + `npm run build`), output `dist` with SPA rewrite. Set the `VITE_*` variables for Production/Preview/Development, then redeploy.
+- **Vercel:** Root Directory `frontend`, framework Vite, install/build configured in `frontend/vercel.json` (`pnpm install --no-frozen-lockfile --filter frontend...` + `pnpm build`), output `dist` with SPA rewrite. Set the `VITE_*` variables for Production/Preview/Development, then redeploy.
 - **CORS:** add the exact Vercel production domain (and any custom/preview origins you use) to Render `CORS_ORIGINS`; env changes restart the Render service.
 - Reference deployment used during development: frontend `https://krikbuzz-dm.vercel.app`, backend `https://krikbuzz-backend-ye4d.onrender.com`. Render free instances cold-start (first request can take ~30–60s).
 
